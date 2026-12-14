@@ -14,10 +14,10 @@ curl -fsSL https://raw.githubusercontent.com/oghiy/sentinel/main/install.sh | ba
 
 | Папка | Что там |
 |---|---|
-| `sensor/` | Ловушка Cowrie: фейковый SSH (порт 22) и Telnet (порт 23) |
-| `brain/` | Сбор событий, GeoIP, обогащение, ML *(скоро)* |
-| `web/` | Интерфейс: глобус, атаки, секретный вход *(скоро)* |
-| `bin/` | Консольные команды: `hp-live`, `hp-stats` |
+| `docker-compose.yml` | Все сервисы: `cowrie` (ловушка) и `brain` (мозг + интерфейс) |
+| `brain/` | Читает логи ловушки, GeoIP (DB-IP Lite), статистика, API + WebSocket |
+| `web/` | Интерфейс: секретный вход, 3D-глобус, живая лента атак |
+| `bin/` | Консольные команды: `sentinel-info`, `hp-live`, `hp-stats` |
 | `scripts/` | `deploy.sh` поднимает всё, `auto-update.sh` подтягивает из GitHub |
 | `systemd/` | Таймер автообновления |
 
@@ -30,10 +30,12 @@ curl -fsSL https://raw.githubusercontent.com/oghiy/sentinel/main/install.sh | ba
   - `lib/cowrie/downloads/`: файлы, которые качали боты. **Никогда не запускать.**
   - `lib/cowrie/tty/`: записи сессий
 - Настоящий SSH: порт `22222`
+- Интерфейс: `http://IP:8443`
 
 ## Полезное
 
 ```bash
+sentinel-info                             # ссылка на интерфейс + секретная фраза
 hp-live                                   # атаки вживую
 hp-stats                                  # сводка
 journalctl -u sentinel-update -n 20       # лог автообновлений

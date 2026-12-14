@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SENTINEL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/globe.gl@2"></script>
+<style>
+  :root{
+    --bg:#020608; --cyan:#22e6d4; --cyan-dim:rgba(34,230,212,.55); --line:rgba(34,230,212,.22);
+    --red:#ff3b5c; --amber:#ffb020; --mag:#d65cff; --green:#3dff8c; --txt:#bfeee9; --mute:#5c8a86;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'JetBrains Mono',ui-monospace,monospace;overflow:hidden}
+  body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;
+    background:repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 3px);mix-blend-mode:overlay}
+  .hidden{display:none!important}
+
+  /* ── BOOT / LOGIN ── */
+  #boot{position:fixed;inset:0;z-index:40;background:#000;display:flex;align-items:center;justify-content:center;transition:opacity .8s}
+  #boot .box{width:min(720px,92vw)}
+  #bootlog{font-size:14px;line-height:1.75;color:var(--cyan);white-space:pre-wrap}
+  #bootlog .ok{color:var(--green)} #bootlog .dim{color:var(--mute)} #bootlog .warn{color:var(--amber)}
+  .brand{font-weight:800;letter-spacing:.5em;font-size:28px;color:var(--cyan);text-shadow:0 0 18px rgba(34,230,212,.6);margin-bottom:22px}
+  #auth{margin-top:18px;display:flex;align-items:center;gap:10px;font-size:15px}
+  #auth label{color:var(--amber)}
+  #pass{flex:1;background:transparent;border:none;border-bottom:1px solid var(--cyan-dim);color:var(--cyan);
+    font:inherit;font-size:16px;padding:6px 2px;outline:none;letter-spacing:.2em;caret-color:var(--cyan)}
+  #verdict{margin-top:16px;font-weight:800;letter-spacing:.35em;font-size:18px;height:24px}
+  .denied{color:var(--red);text-shadow:0 0 14px rgba(255,59,92,.7);animation:shake .4s}
+  .granted{color:var(--green);text-shadow:0 0 14px rgba(61,255,140,.7)}
+  @keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+  .cursor::after{content:"█";animation:blink 1s steps(1) infinite;margin-left:2px}
+  @keyframes blink{50%{opacity:0}}
+
+  /* ── DASHBOARD ── */
+  #globe{position:fixed;inset:0;z-index:1}
+  #hud{position:fixed;inset:0;z-index:5;pointer-events:none;display:grid;
+    grid-template-columns:330px 1fr 380px;grid-template-rows:56px 1fr 190px;gap:14px;padding:14px}
+  .panel{pointer-events:auto;position:relative;background:linear-gradient(180deg,rgba(4,18,20,.78),rgba(2,10,12,.62));
+    border:1px solid var(--line);backdrop-filter:blur(6px);padding:12px 14px;overflow:hidden}
+  .panel::before,.panel::after{content:"";position:absolute;width:12px;height:12px;border:2px solid var(--cyan)}
+  .panel::before{top:-1px;left:-1px;border-right:none;border-bottom:none}
+  .panel::after{bottom:-1px;right:-1px;border-left:none;border-top:none}
+  .ttl{font-size:10px;letter-spacing:.3em;color:var(--cyan-dim);margin-bottom:10px;display:flex;justify-content:space-between}
+
+  #top{grid-column:1/4;display:flex;align-items:center;justify-content:space-between;padding:0 18px}
+  #top .logo{font-weight:800;letter-spacing:.45em;color:var(--cyan);text-shadow:0 0 14px rgba(34,230,212,.55)}
+  #top .logo small{font-weight:300;letter-spacing:.25em;color:var(--mute);margin-left:14px;font-size:11px}
+  #top .meta{display:flex;gap:22px;font-size:12px;color:var(--mute);align-items:center}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);margin-right:6px;animation:pulse 1.6s infinite}
+  .dot.off{background:var(--red);box-shadow:0 0 10px var(--red)}
+  @keyframes pulse{50%{opacity:.35}}
+  #clock{color:var(--txt);letter-spacing:.1em}
+  #logout{cursor:pointer;color:var(--mute);border:1px solid var(--line);padding:3px 8px;font-size:10px;letter-spacing:.2em}
+  #logout:hover{color:var(--red);border-color:var(--red)}
+
+  #left{grid-column:1;grid-row:2/4;display:flex;flex-direction:column;gap:14px;min-height:0}
+  #right{grid-column:3;grid-row:2/4;display:flex;flex-direction:column;min-height:0}
+  #bottom{grid-column:2;grid-row:3;display:grid;grid-template-columns:1fr 1fr;gap:14px;min-height:0}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .stat .v{font-size:24px;font-weight:600;color:#fff;text-shadow:0 0 10px rgba(34,230,212,.35)}
+  .stat .k{font-size:9px;letter-spacing:.25em;color:var(--mute);margin-top:2px}
+  .stat.red .v{color:var(--red);text-shadow:0 0 10px rgba(255,59,92,.5)}
+  .stat.mag .v{color:var(--mag)}
+  #threat{margin-top:12px;font-size:10px;letter-spacing:.25em;color:var(--mute)}
+  #threatbar{height:6px;background:rgba(34,230,212,.1);margin-top:6px;position:relative;overflow:hidden}
+  #threatbar i{position:absolute;inset:0;width:0;background:linear-gradient(90deg,var(--cyan),var(--amber),var(--red));transition:width 1s}
+  #threatlvl{color:var(--cyan)}
+
+  .rows{display:flex;flex-direction:column;gap:7px;font-size:12px}
+  .row{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center}
+  .row .bar{grid-column:1/4;height:2px;background:rgba(34,230,212,.12)}
+  .row .bar i{display:block;height:100%;background:var(--cyan);box-shadow:0 0 6px var(--cyan)}
+  .row .n{color:var(--cyan)} .row .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .flex1{flex:1;min-height:0}
+
+  #feed{flex:1;overflow:hidden;font-size:11.5px;line-height:1.55;display:flex;flex-direction:column-reverse}
+  .ev{flex-shrink:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:in .35s ease-out}
+  @keyframes in{from{opacity:0;transform:translateX(12px);background:rgba(34,230,212,.15)}}
+  .ev .ts{color:var(--mute)} .ev .ip{color:var(--txt)} .ev .cc{color:var(--mute)}
+  .ev.connect .tag{color:var(--cyan)} .ev.login_failed .tag{color:#ff7a8f}
+  .ev.login_success .tag{color:var(--green);font-weight:800} .ev.command .tag{color:var(--amber)}
+  .ev.download .tag{color:var(--mag);font-weight:800}
+  .ev .x{color:#e8fffc}
+
+  .mono-list{font-size:11.5px;display:flex;flex-direction:column;gap:5px}
+  .mono-list div{display:flex;justify-content:space-between;gap:10px}
+  .mono-list span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#e8fffc}
+  .mono-list span:last-child{color:var(--cyan)}
+
+  #legend{position:fixed;z-index:6;left:50%;transform:translateX(-50%);top:82px;display:flex;gap:16px;font-size:10px;letter-spacing:.2em;color:var(--mute)}
+  #legend b{display:inline-block;width:14px;height:2px;margin-right:6px;vertical-align:middle}
+  #credit{position:fixed;z-index:6;right:16px;bottom:4px;font-size:9px;color:#2f4f4c}
+  #credit a{color:inherit}
+  #alert{position:fixed;z-index:30;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:800;letter-spacing:.4em;
+    color:var(--red);font-size:22px;text-shadow:0 0 24px rgba(255,59,92,.9);opacity:0;pointer-events:none;transition:opacity .3s;text-align:center}
+  #alert small{display:block;font-size:12px;letter-spacing:.2em;color:#ffb3c0;margin-top:8px;font-weight:400}
+
+  @media (max-width:1100px){
+    #hud{grid-template-columns:minmax(0,1fr);grid-template-rows:48px auto minmax(240px,1fr);gap:10px;padding:10px}
+    .panel{min-width:0}
+    #top{padding:0 12px} #top .logo small,#top .meta .hide-m,#legend,#bottom{display:none}
+    #left{grid-row:2;grid-column:1} #right{grid-row:3;grid-column:1}
+    #left .panel:not(:first-child){display:none}
+    .stats{grid-template-columns:repeat(3,1fr)} .stat .v{font-size:18px}
+  }
+</style>
+</head>
+<body>
+
+<!-- ───── BOOT / LOGIN ───── -->
+<div id="boot">
+  <div class="box">
+    <div class="brand">SENTINEL</div>
+    <div id="bootlog"></div>
+    <form id="auth" class="hidden" autocomplete="off">
+      <label>&gt; PASSPHRASE:</label>
+      <input id="pass" type="password" spellcheck="false" autocomplete="current-password">
+    </form>
+    <div id="verdict"></div>
+  </div>
+</div>
+
+<!-- ───── DASHBOARD ───── -->
+<div id="globe"></div>
+<div id="legend" class="hidden">
+  <span><b style="background:var(--cyan)"></b>PROBE</span>
+  <span><b style="background:#ff7a8f"></b>BRUTE-FORCE</span>
+  <span><b style="background:var(--amber)"></b>COMMAND</span>
+  <span><b style="background:var(--mag)"></b>PAYLOAD</span>
+</div>
+<div id="hud" class="hidden">
+  <div id="top" class="panel">
+    <div class="logo">SENTINEL<small>THREAT INTELLIGENCE // LIVE</small></div>
+    <div class="meta">
+      <span><span id="wsdot" class="dot off"></span><span id="wsstate">LINK DOWN</span></span>
+      <span class="hide-m">SENSOR <b id="sensorname" style="color:var(--txt)">—</b></span>
+      <span id="clock">--:--:-- UTC</span>
+      <span id="logout">EXIT</span>
+    </div>
+  </div>
+
+  <div id="left">
+    <div class="panel">
+      <div class="ttl"><span>OVERVIEW</span><span id="rate">0 / MIN</span></div>
+      <div class="stats">
+        <div class="stat"><div class="v" id="s-connections">0</div><div class="k">CONNECTIONS</div></div>
+        <div class="stat"><div class="v" id="s-unique_ips">0</div><div class="k">UNIQUE HOSTS</div></div>
+        <div class="stat"><div class="v" id="s-logins">0</div><div class="k">AUTH ATTEMPTS</div></div>
+        <div class="stat red"><div class="v" id="s-breaches">0</div><div class="k">BREACHES</div></div>
+        <div class="stat"><div class="v" id="s-commands">0</div><div class="k">COMMANDS</div></div>
+        <div class="stat mag"><div class="v" id="s-payloads">0</div><div class="k">PAYLOADS</div></div>
+      </div>
+      <div id="threat">THREAT LEVEL: <span id="threatlvl">LOW</span></div>
+      <div id="threatbar"><i></i></div>
+    </div>
+    <div class="panel">
+      <div class="ttl"><span>TOP ORIGINS</span><span>BY CONNECTIONS</span></div>
+      <div class="rows" id="countries"></div>
+    </div>
+    <div class="panel flex1">
+      <div class="ttl"><span>MOST ACTIVE HOSTS</span></div>
+      <div class="mono-list" id="ips"></div>
+    </div>
+  </div>
+
+  <div id="right">
+    <div class="panel flex1" style="display:flex;flex-direction:column">
+      <div class="ttl"><span>LIVE INTERCEPT</span><span id="evcount">0</span></div>
+      <div id="feed"></div>
+    </div>
+  </div>
+
+  <div id="bottom">
+    <div class="panel"><div class="ttl"><span>CREDENTIALS TRIED</span></div><div class="mono-list" id="creds"></div></div>
+    <div class="panel"><div class="ttl"><span>COMMANDS EXECUTED</span></div><div class="mono-list" id="cmds"></div></div>
+  </div>
+</div>
+<div id="alert"></div>
+<div id="credit" class="hidden"><a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const COLORS = {connect:'#22e6d4', login_failed:'#ff7a8f', login_success:'#3dff8c', command:'#ffb020', download:'#d65cff'};
+const TAGS = {connect:'PROBE', login_failed:'AUTH✕', login_success:'BREACH', command:'EXEC', download:'PAYLOAD'};
+
+function rgba(hex, a){ const n=parseInt(hex.slice(1),16); return `rgba(${n>>16},${(n>>8)&255},${n&255},${a})`; }
+function flag(cc){ return (cc && cc.length===2) ? String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt())) : '🏴'; }
+function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+function fmt(n){ return Number(n||0).toLocaleString('en-US'); }
+
+/* ───── BOOT ───── */
+async function typeLine(text, cls='', speed=12){
+  const line = el('div', cls); $('bootlog').appendChild(line);
+  for (const ch of text){ line.textContent += ch; await sleep(speed); }
+}
+async function boot(){
+  const lines = [
+    ['SENTINEL v0.2 // OGHIY SYSTEMS', 'dim'],
+    ['initializing secure kernel ........... ', ''],
+    ['mounting sensor grid ................. ', ''],
+    ['establishing encrypted channel ....... ', ''],
+  ];
+  for (const [t,c] of lines){
+    await typeLine(t, c);
+    if (!c){ await sleep(220); $('bootlog').lastChild.appendChild(el('span','ok','[ OK ]')); }
+  }
+  let me = {ok:false};
+  try { me = await (await fetch('/api/me', {credentials:'same-origin'})).json(); } catch(e){}
+  if (me.ok){ await typeLine('operator session found ............... ', ''); $('bootlog').lastChild.appendChild(el('span','ok','[ OK ]')); return granted(); }
+  await typeLine('AUTHORIZATION REQUIRED', 'warn', 25);
+  $('auth').classList.remove('hidden'); $('pass').focus();
+}
+$('auth').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const v = $('verdict'); v.className=''; v.textContent='VERIFYING...';
+  const r = await fetch('/api/login', {method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin',
+    body: JSON.stringify({passphrase: $('pass').value})}).catch(()=>null);
+  if (r && r.ok) return granted();
+  v.textContent = (r && r.status===429) ? 'LOCKED — TRY LATER' : 'ACCESS DENIED';
+  void v.offsetWidth; v.className='denied'; $('pass').value='';
+});
+async function granted(){
+  $('auth').classList.add('hidden');
+  const v=$('verdict'); v.className='granted'; v.textContent='ACCESS GRANTED';
+  await sleep(900);
+  startDashboard();
+  $('boot').style.opacity=0; await sleep(800); $('boot').classList.add('hidden');
+}
+
+/* ───── GLOBE ───── */
+let world, sensor = {lat:51.5072, lng:-0.1276, name:'LON-1'};
+let arcs = [], rings = [], origins = [];
+function initGlobe(){
+  const host = $('globe');
+  try { world = new Globe(host); } catch(e) {}
+  if (!host.querySelector('canvas')) world = Globe()(host);   // совместимость со старыми версиями globe.gl
+  world
+    .globeImageUrl('https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-night.jpg')
+    .bumpImageUrl('https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-topology.png')
+    .backgroundColor('rgba(0,0,0,0)')
+    .showAtmosphere(true).atmosphereColor('#22e6d4').atmosphereAltitude(0.18)
+    .arcsData(arcs).arcColor(d => [rgba(d.color,0), rgba(d.color,1)]).arcStroke(d => d.kind==='connect' ? 0.35 : 0.7)
+    .arcAltitudeAutoScale(0.45).arcDashLength(0.45).arcDashGap(1.4).arcDashInitialGap(1).arcDashAnimateTime(1400)
+    .arcsTransitionDuration(0)
+    .pointsData(origins).pointLat('lat').pointLng('lng').pointAltitude(d => Math.min(0.12, 0.01 + Math.log10(d.n+1)*0.03))
+    .pointRadius(0.28).pointColor(() => 'rgba(255,59,92,.85)').pointsMerge(true)
+    .ringsData(rings).ringColor(d => t => rgba(d.color, 1-t))
+    .ringMaxRadius(d => d.r || 3).ringPropagationSpeed(2.5).ringRepeatPeriod(d => d.period || 900)
+    .labelsData([]).labelLat('lat').labelLng('lng').labelText('name').labelSize(0.9).labelDotRadius(0.45)
+    .labelColor(() => '#22e6d4').labelResolution(2);
+  world.width(innerWidth).height(innerHeight);
+  world.pointOfView({lat: 32, lng: 10, altitude: 2.3});
+  const ctl = world.controls(); ctl.autoRotate = true; ctl.autoRotateSpeed = 0.35; ctl.enableZoom = true;
+  addEventListener('resize', () => world.width(innerWidth).height(innerHeight));
+  setSensor(sensor);
+}
+function setSensor(s){
+  sensor = s;
+  rings = rings.filter(r => !r.sensor);
+  rings.push({lat:s.lat, lng:s.lng, color:'#22e6d4', r:4.5, period:1100, sensor:true});
+  world.ringsData(rings);
+  world.labelsData([{lat:s.lat, lng:s.lng, name:'SENSOR '+s.name}]);
+  $('sensorname').textContent = s.name;
+}
+function fire(ev){
+  if (ev.lat == null) return;
+  const a = {startLat:ev.lat, startLng:ev.lng, endLat:sensor.lat, endLng:sensor.lng, color:COLORS[ev.kind], kind:ev.kind, id:Math.random()};
+  arcs.push(a); if (arcs.length > 60) arcs.shift();
+  world.arcsData(arcs);
+  setTimeout(() => { arcs = arcs.filter(x => x !== a); world.arcsData(arcs); }, ev.kind==='connect' ? 2600 : 4200);
+  const rg = {lat:ev.lat, lng:ev.lng, color:COLORS[ev.kind], r: ev.kind==='download' ? 5 : 2, period: 700};
+  rings.push(rg); world.ringsData(rings);
+  setTimeout(() => { rings = rings.filter(x => x !== rg); world.ringsData(rings); }, 2200);
+}
+
+/* ───── DATA ───── */
+let evTotal = 0;
+function feedLine(ev){
+  const d = el('div', 'ev '+ev.kind);
+  d.append(el('span','ts', (ev.t||'').slice(11,19)+' '), el('span','tag', TAGS[ev.kind].padEnd(7)+' '),
+           el('span','ip', ev.ip+' '), el('span','cc', flag(ev.cc)+' '+(ev.cc||'??')+' '));
+  let x = '';
+  if (ev.kind==='connect') x = (ev.proto||'').toUpperCase()+(ev.city ? ' · '+ev.city : '');
+  else if (ev.kind.startsWith('login')) x = ev.user+':'+ev.pass;
+  else if (ev.kind==='command') x = '$ '+ev.cmd;
+  else if (ev.kind==='download') x = '⇩ '+(ev.url||'');
+  d.append(el('span','x', x));                      // textContent — ввод атакующих никогда не рендерится как HTML
+  const f = $('feed'); f.prepend(d);
+  while (f.children.length > 120) f.lastChild.remove();
+  $('evcount').textContent = fmt(++evTotal)+' EVENTS';
+}
+function alertFlash(title, sub){
+  const a = $('alert'); a.replaceChildren(document.createTextNode(title), el('small', null, sub));
+  a.style.opacity = 1; setTimeout(() => a.style.opacity = 0, 2200);
+}
+function renderStats(s){
+  if (s.sensor && (s.sensor.lat !== sensor.lat || s.sensor.name !== sensor.name)) setSensor(s.sensor);
+  for (const [k,v] of Object.entries(s.totals)) { const e = $('s-'+k); if (e) e.textContent = fmt(v); }
+  $('rate').textContent = s.rate+' / MIN';
+  const lvl = s.rate > 30 ? ['CRITICAL','var(--red)',100] : s.rate > 12 ? ['HIGH','var(--amber)',70] : s.rate > 3 ? ['ELEVATED','var(--amber)',40] : ['LOW','var(--cyan)',12];
+  $('threatlvl').textContent = lvl[0]; $('threatlvl').style.color = lvl[1]; $('threatbar').firstElementChild.style.width = lvl[2]+'%';
+
+  const cbox = $('countries'); cbox.replaceChildren();
+  const max = Math.max(1, ...s.countries.map(c => c[2]));
+  for (const [name, cc, n] of s.countries){
+    const r = el('div','row'); r.append(el('span',null,flag(cc)), el('span','name',name), el('span','n',fmt(n)));
+    const b = el('div','bar'), i = el('i'); i.style.width = (n/max*100)+'%'; b.append(i); r.append(b); cbox.append(r);
+  }
+  const list = (id, items, f) => { const box=$(id); box.replaceChildren(); for (const it of items){ const d=el('div'); d.append(...f(it)); box.append(d);} };
+  list('ips', s.ips, ([ip,n,cc]) => [el('span',null,flag(cc)+' '+ip), el('span',null,fmt(n))]);
+  list('creds', s.creds, ([c,n]) => [el('span',null,c), el('span',null,fmt(n))]);
+  list('cmds', s.commands, ([c,n]) => [el('span',null,c), el('span',null,fmt(n))]);
+
+  origins = s.origins; world.pointsData(origins);
+}
+
+/* ───── LIVE LINK ───── */
+let backoff = 1000;
+function connect(){
+  const ws = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
+  ws.onopen = () => { backoff = 1000; $('wsdot').className='dot'; $('wsstate').textContent='LIVE'; };
+  ws.onclose = e => {
+    $('wsdot').className='dot off'; $('wsstate').textContent='LINK DOWN';
+    if (e.code === 4401) return location.reload();
+    setTimeout(connect, backoff); backoff = Math.min(backoff*2, 15000);
+  };
+  ws.onmessage = m => {
+    const msg = JSON.parse(m.data);
+    if (msg.type === 'snapshot'){ renderStats(msg.stats); for (const ev of msg.recent) feedLine(ev); }
+    else if (msg.type === 'stats') renderStats(msg.stats);
+    else if (msg.type === 'event'){
+      const ev = msg.event; feedLine(ev); fire(ev);
+      if (ev.kind === 'login_success') alertFlash('⚠ PERIMETER BREACH', ev.ip+' · '+(ev.country||'')+' · '+ev.user+':'+ev.pass);
+      if (ev.kind === 'download') alertFlash('☣ PAYLOAD INTERCEPTED', ev.ip+' · '+(ev.url||'').slice(0,60));
+    }
+  };
+}
+
+function startDashboard(){
+  $('hud').classList.remove('hidden'); $('legend').classList.remove('hidden'); $('credit').classList.remove('hidden');
+  initGlobe(); connect();
+  setInterval(() => { $('clock').textContent = new Date().toISOString().slice(11,19)+' UTC'; }, 1000);
+}
+$('logout').addEventListener('click', async () => { await fetch('/api/logout', {method:'POST', credentials:'same-origin'}); location.reload(); });
+
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Адрес интерфейса и секретная фраза
+IP=$(curl -s4 --max-time 5 ifconfig.me || echo "<IP>")
+PASS=$(grep '^SENTINEL_PASSPHRASE=' /opt/sentinel/.env | cut -d= -f2-)
+VER=$(git -C /opt/sentinel rev-parse --short HEAD 2>/dev/null)
+printf '\n\033[1;36mSENTINEL\033[0m  (версия %s)\n\n' "$VER"
+printf '  Интерфейс:   \033[1mhttp://%s:8443\033[0m\n' "$IP"
+printf '  Фраза:       \033[1;33m%s\033[0m\n\n' "$PASS"
+printf '  Поменять фразу: nano /opt/sentinel/.env → bash /opt/sentinel/scripts/deploy.sh\n\n'

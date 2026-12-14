@@ -1,0 +1,49 @@
+name: sentinel
+
+services:
+  # ── Ловушка: фейковый SSH (22) и Telnet (23) ─────────────────────────────
+  cowrie:
+    image: cowrie/cowrie:latest
+    container_name: cowrie
+    restart: unless-stopped
+    ports:
+      - "22:2222"
+      - "23:2223"
+    environment:
+      - COWRIE_HONEYPOT_HOSTNAME=${HP_HOSTNAME:-srv-db-prod-01}
+      - COWRIE_TELNET_ENABLED=yes
+    volumes:
+      - cowrie-var:/cowrie/cowrie-git/var   # логи, скачанная малварь, записи сессий
+    mem_limit: 384m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # ── Мозг: читает логи ловушки, GeoIP, API + WebSocket, отдаёт интерфейс ──
+  brain:
+    build: ./brain
+    container_name: sentinel-brain
+    restart: unless-stopped
+    depends_on: [cowrie]
+    ports:
+      - "8443:8000"
+    environment:
+      - SENTINEL_PASSPHRASE=${SENTINEL_PASSPHRASE:-}
+      - SENTINEL_SECRET=${SENTINEL_SECRET:-}
+      - SENSOR_NAME=${SENSOR_NAME:-LON-1}
+      - SENSOR_LAT=${SENSOR_LAT:-51.5072}
+      - SENSOR_LNG=${SENSOR_LNG:--0.1276}
+    volumes:
+      - cowrie-var:/cowrie:ro          # логи ловушки — только чтение
+      - brain-state:/state             # GeoIP-база и прочее состояние
+      - ./web:/web:ro                  # интерфейс (обновляется через git без пересборки)
+    mem_limit: 384m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  cowrie-var:
+  brain-state:
