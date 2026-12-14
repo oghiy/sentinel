@@ -38,6 +38,7 @@ sed -i '/^Port /d' /etc/ssh/sshd_config.d/*.conf 2>/dev/null || true
 if [[ -s /root/.ssh/authorized_keys ]]; then
   printf 'PasswordAuthentication no\nPermitRootLogin prohibit-password\n' > /etc/ssh/sshd_config.d/00-hardening.conf
 fi
+mkdir -p /run/sshd && chmod 755 /run/sshd   # нужна для проверки конфига, когда sshd остановлен
 sshd -t || { echo "Ошибка в конфиге SSH, останавливаюсь"; exit 1; }
 
 if systemctl cat ssh.socket >/dev/null 2>&1; then
