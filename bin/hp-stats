@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Сводка по всем логам ловушки
+LOGDIR=/var/lib/docker/volumes/sentinel_cowrie-var/_data/log/cowrie
+shopt -s nullglob
+FILES=("$LOGDIR"/cowrie.json*)
+[[ ${#FILES[@]} -gt 0 ]] || { echo "Логов пока нет, подожди пару минут"; exit 0; }
+ALL() { cat "${FILES[@]}"; }
+h() { printf '\n\033[1;36m== %s ==\033[0m\n' "$1"; }
+
+h "Общее"
+echo "Подключений:   $(ALL | jq -r 'select(.eventid=="cowrie.session.connect") | .src_ip' | wc -l)"
+echo "Уникальных IP: $(ALL | jq -r 'select(.eventid=="cowrie.session.connect") | .src_ip' | sort -u | wc -l)"
+echo "Попыток входа: $(ALL | jq -r 'select(.eventid|startswith("cowrie.login")) | .src_ip' | wc -l)"
+echo "Успешных:      $(ALL | jq -r 'select(.eventid=="cowrie.login.success") | .src_ip' | wc -l)"
+echo "Команд:        $(ALL | jq -r 'select(.eventid=="cowrie.command.input") | .input' | wc -l)"
+
+h "Топ-10 IP"
+ALL | jq -r 'select(.eventid=="cowrie.session.connect") | .src_ip' | sort | uniq -c | sort -rn | head -10
+
+h "Топ-15 логин:пароль"
+ALL | jq -r 'select(.eventid|startswith("cowrie.login")) | "\(.username):\(.password)"' | sort | uniq -c | sort -rn | head -15
+
+h "Топ-15 команд"
+ALL | jq -r 'select(.eventid=="cowrie.command.input") | .input' | cut -c1-120 | sort | uniq -c | sort -rn | head -15
+
+h "Что пытались скачать"
+ALL | jq -r 'select(.eventid=="cowrie.session.file_download") | "\(.shasum // "-")  \(.url // "?")"' | sort | uniq -c | sort -rn | head -15

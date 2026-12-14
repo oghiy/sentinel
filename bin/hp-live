@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Живой поток атак
+LOG=/var/lib/docker/volumes/sentinel_cowrie-var/_data/log/cowrie/cowrie.json
+echo "Слушаю ловушку... (Ctrl+C для выхода)"
+tail -n 0 -F "$LOG" 2>/dev/null | jq -r --unbuffered '
+  (.timestamp[11:19]) as $t |
+  if   .eventid=="cowrie.session.connect"       then "\u001b[90m\($t)\u001b[0m 🔌 \(.src_ip) подключился [\(.protocol)]"
+  elif .eventid=="cowrie.login.failed"          then "\u001b[90m\($t)\u001b[0m ❌ \(.src_ip) \(.username):\(.password)"
+  elif .eventid=="cowrie.login.success"         then "\u001b[90m\($t)\u001b[0m \u001b[1;32m✅ \(.src_ip) ВОШЁЛ \(.username):\(.password)\u001b[0m"
+  elif .eventid=="cowrie.command.input"         then "\u001b[90m\($t)\u001b[0m \u001b[1;33m⌨️  \(.src_ip) $ \(.input)\u001b[0m"
+  elif .eventid=="cowrie.session.file_download" then "\u001b[90m\($t)\u001b[0m \u001b[1;31m📦 \(.src_ip) качает \(.url // "?")\u001b[0m"
+  else empty end'
