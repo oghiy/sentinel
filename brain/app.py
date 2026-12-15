@@ -19,7 +19,7 @@ import analyst
 import intel
 import lab
 import store
-from config import DECOY_LOG, LOG_DIR, PASSPHRASE, SECRET, WEB_DIR, features
+from config import DECOY_LOG, DEFAULTS, LOG_DIR, PASSPHRASE, SECRET, SECRET_KEYS, SETTABLE, WEB_DIR, _ENV, features, key
 from core import Core, parse_ttylog, tty_path
 
 COOKIE, SESSION_TTL = "sentinel_sid", 7 * 86400
@@ -359,7 +359,7 @@ async def replay(sid: str):
 async def analyze(sid: str):
     s = get_session(sid)
     if not analyst.enabled():
-        raise HTTPException(400, "AI is not configured: add ANTHROPIC_API_KEY")
+        raise HTTPException(400, "AI is off: add your Claude API key in SETTINGS")
     ip_intel = store.get("intel", s["ip"])
     pays = [(store.get("payload", d["sha"]) or {}).get("static") for d in s["downloads"] if d.get("sha")]
     res = await analyst.analyze_session(s, ip_intel, pays)
@@ -408,7 +408,7 @@ _last_manual_brief = [0.0]
 @app.post("/api/brief", dependencies=[Depends(require)])
 async def brief_now():
     if not analyst.enabled():
-        raise HTTPException(400, "AI is not configured: add ANTHROPIC_API_KEY")
+        raise HTTPException(400, "AI is off: add your Claude API key in SETTINGS")
     if time.time() - _last_manual_brief[0] < 300:
         raise HTTPException(429, "Wait a few minutes between briefs")
     _last_manual_brief[0] = time.time()
@@ -416,6 +416,52 @@ async def brief_now():
     if not text:
         raise HTTPException(503, "AI unavailable")
     return store.last_brief()
+
+
+# ── Настройки из интерфейса ──────────────────────────────────────────────────
+def _mask(name: str, v: str) -> str:
+    if not v:
+        return ""
+    return ("•••• " + v[-4:]) if name in SECRET_KEYS else v
+
+
+@app.get("/api/settings", dependencies=[Depends(require)])
+async def get_settings():
+    out = []
+    for n in SETTABLE:
+        ui = (store.get("settings", n) or "").strip()
+        src = "ui" if ui else "env" if _ENV.get(n) else "default" if n in DEFAULTS else ""
+        out.append({"name": n, "set": bool(key(n)), "source": src, "value": _mask(n, key(n))})
+    return {"settings": out, "features": features()}
+
+
+@app.post("/api/settings", dependencies=[Depends(require)])
+async def set_settings(req: Request):
+    body = await req.json()
+    for n, v in (body or {}).items():
+        if n not in SETTABLE:
+            raise HTTPException(400, f"unknown setting {n}")
+        v = str(v or "").strip()
+        if len(v) > 400 or any(c in v for c in "\n\r"):
+            raise HTTPException(400, f"bad value for {n}")
+        if n == "AI_MAX_PER_HOUR" and v and not v.isdigit():
+            raise HTTPException(400, "AI_MAX_PER_HOUR must be a number")
+        store.put("settings", n, v)
+    await broadcast({"type": "features", "features": features()})
+    return await get_settings()
+
+
+@app.get("/api/settings/telegram-chats", dependencies=[Depends(require)])
+async def telegram_chats():
+    return await alerts.find_chats()
+
+
+@app.post("/api/settings/test-telegram", dependencies=[Depends(require)])
+async def test_telegram():
+    ok = await alerts.send("test", "✅ SENTINEL is connected. Alerts will arrive here.", force=True)
+    if not ok:
+        raise HTTPException(400, "Telegram did not accept the message: check the token and chat id")
+    return {"ok": True}
 
 
 @app.websocket("/ws")

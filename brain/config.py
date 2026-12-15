@@ -20,24 +20,27 @@ SENSOR = {
     "lng": float(os.getenv("SENSOR_LNG", "-0.1276")),
 }
 
-# Необязательные ключи — фичи включаются, только если ключ задан
-ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
-ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5").strip()
-AI_MAX_PER_HOUR = int(os.getenv("AI_MAX_PER_HOUR", "30"))
-ABUSEIPDB_KEY = os.getenv("ABUSEIPDB_KEY", "").strip()
-VT_KEY = os.getenv("VT_KEY", "").strip()
-ABUSECH_KEY = os.getenv("ABUSECH_KEY", "").strip()
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+# Необязательные ключи. Берутся из настроек в интерфейсе (SQLite) или из .env.
+SETTABLE = ["ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "VT_KEY", "ABUSECH_KEY", "ABUSEIPDB_KEY",
+            "ANTHROPIC_MODEL", "AI_MAX_PER_HOUR"]
+SECRET_KEYS = {"ANTHROPIC_API_KEY", "ABUSEIPDB_KEY", "VT_KEY", "ABUSECH_KEY", "TELEGRAM_BOT_TOKEN"}
+DEFAULTS = {"ANTHROPIC_MODEL": "claude-haiku-5-5", "AI_MAX_PER_HOUR": "30"}
+_ENV = {k: os.getenv(k, "").strip() for k in SETTABLE}
+
+
+def key(name: str) -> str:
+    import store  # поздний импорт: store сам зависит от config
+    return (store.get("settings", name) or "").strip() or _ENV.get(name, "") or DEFAULTS.get(name, "")
+
 
 MAX_SESSIONS = 6000          # сколько сессий держим в памяти
 
 
 def features() -> dict:
     return {
-        "ai": bool(ANTHROPIC_API_KEY),
-        "abuseipdb": bool(ABUSEIPDB_KEY),
-        "virustotal": bool(VT_KEY),
-        "malwarebazaar": bool(ABUSECH_KEY),
-        "telegram": bool(TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID),
+        "ai": bool(key("ANTHROPIC_API_KEY")),
+        "abuseipdb": bool(key("ABUSEIPDB_KEY")),
+        "virustotal": bool(key("VT_KEY")),
+        "malwarebazaar": bool(key("ABUSECH_KEY")),
+        "telegram": bool(key("TELEGRAM_BOT_TOKEN") and key("TELEGRAM_CHAT_ID")),
     }

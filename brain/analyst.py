@@ -6,7 +6,7 @@ from collections import deque
 import httpx
 
 import store
-from config import AI_MAX_PER_HOUR, ANTHROPIC_API_KEY, ANTHROPIC_MODEL
+from config import key
 
 _calls: deque = deque()
 
@@ -18,14 +18,14 @@ SYSTEM = (
 
 
 def enabled() -> bool:
-    return bool(ANTHROPIC_API_KEY)
+    return bool(key("ANTHROPIC_API_KEY"))
 
 
 def _budget_ok() -> bool:
     now = time.time()
     while _calls and _calls[0] < now - 3600:
         _calls.popleft()
-    return len(_calls) < AI_MAX_PER_HOUR
+    return len(_calls) < int(key("AI_MAX_PER_HOUR") or 30)
 
 
 async def _ask(prompt: str, max_tokens: int = 600) -> str | None:
@@ -36,8 +36,8 @@ async def _ask(prompt: str, max_tokens: int = 600) -> str | None:
         async with httpx.AsyncClient(timeout=60) as c:
             r = await c.post(
                 "https://api.anthropic.com/v1/messages",
-                headers={"x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-                json={"model": ANTHROPIC_MODEL, "max_tokens": max_tokens, "system": SYSTEM,
+                headers={"x-api-key": key("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "content-type": "application/json"},
+                json={"model": key("ANTHROPIC_MODEL"), "max_tokens": max_tokens, "system": SYSTEM,
                       "messages": [{"role": "user", "content": prompt}]},
             )
         if r.status_code != 200:
@@ -74,7 +74,7 @@ async def analyze_session(s: dict, intel: dict | None = None, payloads: list | N
         res = json.loads(text[text.index("{"): text.rindex("}") + 1])
     except Exception:  # noqa: BLE001
         res = {"summary": text.strip()[:800], "intent": None, "threat": None, "family": None, "iocs": []}
-    res["model"], res["ts"] = ANTHROPIC_MODEL, time.time()
+    res["model"], res["ts"] = key("ANTHROPIC_MODEL"), time.time()
     store.put("ai", key, res)
     return res
 

@@ -139,6 +139,15 @@
   .sect{font-size:10px;letter-spacing:.3em;color:var(--cyan-dim);margin:14px 0 8px}
   #term{background:#000;border:1px solid var(--line);padding:8px;height:min(440px,52vh)}
   #termfb{background:#000;border:1px solid var(--line);padding:10px;height:min(440px,52vh);overflow:auto;font-size:12px;white-space:pre-wrap;color:#d8fff9}
+  .setrow{border:1px solid var(--line);padding:10px 12px;margin-bottom:8px}
+  .setrow .nm{font-size:12px;color:#fff;display:flex;justify-content:space-between;gap:8px}
+  .setrow .nm .st{font-size:10px;letter-spacing:.15em}
+  .setrow .help{font-size:10.5px;color:var(--mute);margin:4px 0 8px;line-height:1.5}
+  .setrow .help a{color:var(--cyan)}
+  .setrow .in{display:flex;gap:6px;flex-wrap:wrap}
+  .setrow input{flex:1;min-width:200px;background:#000;border:1px solid var(--line);color:var(--cyan);font:inherit;font-size:12px;padding:6px 8px;outline:none}
+  .setrow input:focus{border-color:var(--cyan)}
+  .setmsg{font-size:10.5px;margin-top:6px;min-height:14px}
   .ctrl{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:11px;color:var(--mute)}
   #rp-bar{flex:1;height:3px;background:rgba(34,230,212,.12)} #rp-bar i{display:block;height:100%;width:0;background:var(--cyan)}
 
@@ -184,6 +193,7 @@
       <span class="hide-m"><span id="aidot" class="dot idle"></span>AI</span>
       <span class="hide-m">SENSOR <b id="sensorname" style="color:var(--txt)">—</b></span>
       <span id="clock">--:--:-- UTC</span>
+      <button class="btn" id="settingsbtn">⚙ SETTINGS</button>
       <button class="btn red" id="logout">EXIT</button>
     </div>
   </div>
@@ -246,6 +256,7 @@
     <div id="r-info"></div>
   </div>
 </div></div>
+<div id="settings" class="modal hidden"><div class="panel" style="width:min(760px,100%)"><div class="mhead"><h2>SETTINGS<small>KEYS ARE STORED ONLY ON YOUR SERVER</small></h2><button class="btn" data-close>CLOSE ✕</button></div><div class="mbody" id="s-body"></div></div></div>
 <div id="alert"></div>
 <div id="credit" class="hidden"><a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a></div>
 
@@ -421,7 +432,7 @@ async function loadPayloads(box){
 async function loadIntel(box){
   const d=await api('/api/intel'); FEATURES=d.features||FEATURES; updateFeatureDots();
   const brief = d.brief ? h('div',{class:'brief'}, d.brief.text) : h('div',{class:'empty'}, FEATURES.ai ? 'No briefing yet. The first one is generated automatically, or press the button.' :
-      ['AI analyst is offline. To switch it on, run on the server: ', h('code',null,'sentinel-set ANTHROPIC_API_KEY sk-ant-...')]);
+      ['AI analyst is offline. Add your Claude API key in ', h('code',null,'⚙ SETTINGS'), ' to switch it on.']);
   const btn = FEATURES.ai ? h('button',{class:'btn',onclick:async e=>{ e.target.disabled=true; e.target.textContent='GENERATING...'; try{ await api('/api/brief',{method:'POST'}); loadTab(true);}catch(err){ e.target.textContent=err.message; } }},'✦ GENERATE BRIEF') : null;
   const lvlc=['var(--mute)','var(--cyan)','var(--amber)','var(--amber)','var(--red)','var(--red)'];
   box.replaceChildren(...[h('div',{class:'ttl'},h('span',null,'DAILY BRIEF'),h('span',null,d.brief?ago(new Date(d.brief.ts*1000).toISOString()):'')), brief, btn?h('div',{style:'margin:8px 0 4px'},btn):null,
@@ -505,6 +516,7 @@ function connect(){
     else if (msg.type==='anomaly'){ const a=msg.anomaly;
       if (tab!=='intel'){ unseen++; $('anombadge').textContent=unseen; } else loadTab(true);
       if (a.level>=3) alertFlash(a.kind==='payload'?'☣ PAYLOAD INTERCEPTED':a.kind==='spike'?'⚡ TRAFFIC SPIKE':'◆ NEW ATTACK PATTERN', a.text); }
+    else if (msg.type==='features'){ FEATURES=msg.features; updateFeatureDots(); }
     else if ((msg.type==='ai'||msg.type==='payload'||msg.type==='brief') && tab!=='live') loadTab(true);
   };
 }
@@ -513,6 +525,45 @@ function startDashboard(){
   initGlobe(); connect();
   setInterval(()=>{ $('clock').textContent=new Date().toISOString().slice(11,19)+' UTC'; },1000);
 }
+/* ═════════════ settings ═════════════ */
+const SETTINGS_INFO = {
+  ANTHROPIC_API_KEY:['Claude API key','Turns on the AI analyst (✦ AI ANALYSE on sessions) and the daily brief. Create one at ','https://console.anthropic.com/settings/keys','console.anthropic.com'],
+  TELEGRAM_BOT_TOKEN:['Telegram bot token','In Telegram open @BotFather → /newbot → copy the token it gives you.'],
+  TELEGRAM_CHAT_ID:['Telegram chat id','Send any message to your new bot, then press FIND MY CHAT.'],
+  VT_KEY:['VirusTotal key (optional)','Malware verdicts from 70+ antivirus engines. Free key at ','https://www.virustotal.com/gui/my-apikey','virustotal.com'],
+  ABUSECH_KEY:['abuse.ch key (optional)','MalwareBazaar family names for captured payloads. Free key at ','https://auth.abuse.ch/','auth.abuse.ch'],
+  ABUSEIPDB_KEY:['AbuseIPDB key (optional)','Reputation score and report count in IP dossiers. Free key at ','https://www.abuseipdb.com/account/api','abuseipdb.com'],
+  ANTHROPIC_MODEL:['AI model (advanced)','Leave as is unless you know you want another model.'],
+  AI_MAX_PER_HOUR:['AI calls per hour (advanced)','Spending cap. Identical bots are analysed once, so 30/h is plenty.'],
+};
+$('settingsbtn').addEventListener('click', openSettings);
+async function openSettings(){
+  $('settings').classList.remove('hidden'); $('s-body').replaceChildren(h('div',{class:'empty'},'LOADING...'));
+  let d; try{ d=await api('/api/settings'); }catch(e){ $('s-body').replaceChildren(h('div',{class:'empty'},'ERROR: '+e.message)); return; }
+  FEATURES=d.features; updateFeatureDots();
+  $('s-body').replaceChildren(...d.settings.map(st=>{
+    const info=SETTINGS_INFO[st.name]||[st.name,''];
+    const input=h('input',{type:/KEY|TOKEN/.test(st.name)?'password':'text',placeholder:st.set?('current: '+st.value):'not set',autocomplete:'off',spellcheck:'false'});
+    const msg=h('div',{class:'setmsg'});
+    const save=async(val)=>{ msg.style.color='var(--mute)'; msg.textContent='saving...';
+      try{ await api('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({[st.name]:val})}); msg.style.color='var(--green)'; msg.textContent=val?'✓ saved':'✓ cleared'; setTimeout(openSettings,700); }
+      catch(e){ msg.style.color='var(--red)'; msg.textContent=e.message; } };
+    const extra=[];
+    if (st.name==='TELEGRAM_CHAT_ID'){
+      extra.push(h('button',{class:'btn',onclick:async()=>{ msg.style.color='var(--mute)'; msg.textContent='looking for chats...';
+        try{ const chats=await api('/api/settings/telegram-chats'); if(!chats.length){ msg.style.color='var(--amber)'; msg.textContent='No messages found. Save the bot token first, then send your bot any message and try again.'; return; }
+          input.value=String(chats[0].id); msg.style.color='var(--green)'; msg.textContent=`found: ${chats[0].name} (${chats[0].id}) → press SAVE`; }catch(e){ msg.style.color='var(--red)'; msg.textContent=e.message; } }},'FIND MY CHAT'));
+      extra.push(h('button',{class:'btn',onclick:async()=>{ msg.style.color='var(--mute)'; msg.textContent='sending...';
+        try{ await api('/api/settings/test-telegram',{method:'POST'}); msg.style.color='var(--green)'; msg.textContent='✓ test message sent, check Telegram'; }catch(e){ msg.style.color='var(--red)'; msg.textContent=e.message; } }},'SEND TEST'));
+    }
+    return h('div',{class:'setrow'},
+      h('div',{class:'nm'}, info[0], h('span',{class:'st',style:'color:'+(st.set?'var(--green)':'var(--mute)')}, st.set?('● ACTIVE'+(st.source==='default'?' (default)':'')):'○ OFF')),
+      h('div',{class:'help'}, info[1], info[2]?h('a',{href:info[2],target:'_blank',rel:'noopener'},info[3]):null),
+      h('div',{class:'in'}, input, h('button',{class:'btn',onclick:()=>save(input.value.trim())},'SAVE'), st.source==='ui'?h('button',{class:'btn red',onclick:()=>save('')},'CLEAR'):null, ...extra),
+      msg);
+  }));
+}
+
 $('logout').addEventListener('click', async()=>{ await fetch('/api/logout',{method:'POST',credentials:'same-origin'}); location.reload(); });
 boot();
 </script>

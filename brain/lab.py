@@ -8,7 +8,7 @@ import struct
 import httpx
 
 import store
-from config import ABUSECH_KEY, DOWNLOADS_DIR, VT_KEY
+from config import DOWNLOADS_DIR, key
 
 ELF_MACHINES = {2: "SPARC", 3: "x86", 4: "m68k", 8: "MIPS", 20: "PowerPC", 21: "PowerPC64", 40: "ARM", 42: "SuperH",
                 62: "x86-64", 183: "ARM64", 243: "RISC-V"}
@@ -65,9 +65,9 @@ def static(sha: str) -> dict:
 async def external(sha: str) -> dict:
     out: dict = {}
     async with httpx.AsyncClient(timeout=10) as c:
-        if VT_KEY:
+        if key("VT_KEY"):
             try:
-                r = await c.get(f"https://www.virustotal.com/api/v3/files/{sha}", headers={"x-apikey": VT_KEY})
+                r = await c.get(f"https://www.virustotal.com/api/v3/files/{sha}", headers={"x-apikey": key("VT_KEY")})
                 if r.status_code == 200:
                     a = r.json()["data"]["attributes"]
                     st = a.get("last_analysis_stats", {})
@@ -80,10 +80,10 @@ async def external(sha: str) -> dict:
                     out["virustotal"] = {"unknown": True}
             except Exception:  # noqa: BLE001
                 pass
-        if ABUSECH_KEY:
+        if key("ABUSECH_KEY"):
             try:
                 r = await c.post("https://mb-api.abuse.ch/api/v1/", data={"query": "get_info", "hash": sha},
-                                 headers={"Auth-Key": ABUSECH_KEY})
+                                 headers={"Auth-Key": key("ABUSECH_KEY")})
                 j = r.json()
                 if j.get("query_status") == "ok" and j.get("data"):
                     d = j["data"][0]

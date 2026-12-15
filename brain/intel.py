@@ -10,7 +10,7 @@ import httpx
 import maxminddb
 
 import store
-from config import ABUSEIPDB_KEY, STATE_DIR
+from config import STATE_DIR, key
 
 DBS = {"city": STATE_DIR / "dbip-city-lite.mmdb", "asn": STATE_DIR / "dbip-asn-lite.mmdb"}
 _readers: dict = {}
@@ -105,10 +105,10 @@ async def enrich(ip: str) -> dict:
             _get_json(c, f"https://internetdb.shodan.io/{ip}"),
             _get_json(c, f"https://api.greynoise.io/v3/community/{ip}"),
         ]
-        if ABUSEIPDB_KEY:
+        if key("ABUSEIPDB_KEY"):
             tasks.append(_get_json(c, "https://api.abuseipdb.com/api/v2/check",
                                    params={"ipAddress": ip, "maxAgeInDays": 90},
-                                   headers={"Key": ABUSEIPDB_KEY, "Accept": "application/json"}))
+                                   headers={"Key": key("ABUSEIPDB_KEY"), "Accept": "application/json"}))
         res = await asyncio.gather(*tasks)
     shodan, gn = res[0], res[1]
     abuse = (res[2] or {}).get("data") if len(res) > 2 and res[2] else None

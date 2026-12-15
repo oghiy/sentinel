@@ -45,6 +45,8 @@ bash /opt/sentinel/scripts/deploy.sh      # передеплоить вручн�
 
 ## Ключи (необязательные, фичи включаются сами)
 
+Проще всего: в интерфейсе кнопка **⚙ SETTINGS**. Или из консоли:
+
 ```bash
 sentinel-set ANTHROPIC_API_KEY sk-ant-...      # ИИ-аналитик и ежедневная сводка
 sentinel-set TELEGRAM_BOT_TOKEN 123456:ABC...  # алерты в Telegram
@@ -56,3 +58,9 @@ sentinel-set                                   # показать, что уже
 ```
 
 Без ключей работают: досье (Shodan InternetDB, GreyNoise, ASN), replay, кампании, аномалии, статический разбор малвари.
+
+## Доступ к консоли сервера
+
+Веб-консоль DigitalOcean стучится на порт 22, а там теперь ловушка, поэтому она не пускает. Варианты:
+- **Recovery Console**: в панели DO → droplet → Access → Reset root password, затем Launch Recovery Console (логин `root` + пароль из письма).
+- SSH с компьютера, где есть ключ: `ssh -p 22222 root@IP`.
