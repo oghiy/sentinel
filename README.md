@@ -14,10 +14,11 @@ curl -fsSL https://raw.githubusercontent.com/oghiy/sentinel/main/install.sh | ba
 
 | Папка | Что там |
 |---|---|
-| `docker-compose.yml` | Все сервисы: `cowrie` (ловушка) и `brain` (мозг + интерфейс) |
-| `brain/` | Читает логи ловушки, GeoIP (DB-IP Lite), статистика, API + WebSocket |
-| `web/` | Интерфейс: секретный вход, 3D-глобус, живая лента атак |
-| `bin/` | Консольные команды: `sentinel-info`, `hp-live`, `hp-stats` |
+| `docker-compose.yml` | Все сервисы: `cowrie` (SSH/Telnet), `decoy` (остальные приманки), `brain` (мозг + интерфейс) |
+| `decoy/` | Приманки: веб-админка (80/8080), Docker API (2375), Elasticsearch (9200), Redis, MySQL, RDP, VNC, Postgres, MSSQL |
+| `brain/` | Сессии, кампании (кластеризация), детектор аномалий, досье по IP, лаборатория малвари, ИИ-аналитик, Telegram |
+| `web/` | Интерфейс: вход, 3D-глобус, лента, сессии с replay, кампании, малварь, разведсводка |
+| `bin/` | Консольные команды: `sentinel-info`, `sentinel-set`, `hp-live`, `hp-stats` |
 | `scripts/` | `deploy.sh` поднимает всё, `auto-update.sh` подтягивает из GitHub |
 | `systemd/` | Таймер автообновления |
 
@@ -41,3 +42,17 @@ hp-stats                                  # сводка
 journalctl -u sentinel-update -n 20       # лог автообновлений
 bash /opt/sentinel/scripts/deploy.sh      # передеплоить вручную
 ```
+
+## Ключи (необязательные, фичи включаются сами)
+
+```bash
+sentinel-set ANTHROPIC_API_KEY sk-ant-...      # ИИ-аналитик и ежедневная сводка
+sentinel-set TELEGRAM_BOT_TOKEN 123456:ABC...  # алерты в Telegram
+sentinel-set TELEGRAM_CHAT_ID 123456789
+sentinel-set VT_KEY ...                        # VirusTotal для малвари
+sentinel-set ABUSECH_KEY ...                   # MalwareBazaar
+sentinel-set ABUSEIPDB_KEY ...                 # репутация IP
+sentinel-set                                   # показать, что уже задано
+```
+
+Без ключей работают: досье (Shodan InternetDB, GreyNoise, ASN), replay, кампании, аномалии, статический разбор малвари.

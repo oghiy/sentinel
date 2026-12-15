@@ -6,20 +6,24 @@
 <title>SENTINEL</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
 <script src="https://cdn.jsdelivr.net/npm/globe.gl@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
 <style>
   :root{
     --bg:#020608; --cyan:#22e6d4; --cyan-dim:rgba(34,230,212,.55); --line:rgba(34,230,212,.22);
-    --red:#ff3b5c; --amber:#ffb020; --mag:#d65cff; --green:#3dff8c; --txt:#bfeee9; --mute:#5c8a86;
+    --red:#ff3b5c; --amber:#ffb020; --mag:#d65cff; --green:#3dff8c; --blue:#4da3ff; --txt:#bfeee9; --mute:#5c8a86;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'JetBrains Mono',ui-monospace,monospace;overflow:hidden}
-  body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;
+  body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:90;
     background:repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 3px);mix-blend-mode:overlay}
   .hidden{display:none!important}
+  button{font:inherit;cursor:pointer}
+  ::-webkit-scrollbar{width:6px} ::-webkit-scrollbar-thumb{background:rgba(34,230,212,.25)}
 
-  /* ── BOOT / LOGIN ── */
-  #boot{position:fixed;inset:0;z-index:40;background:#000;display:flex;align-items:center;justify-content:center;transition:opacity .8s}
+  /* ── BOOT ── */
+  #boot{position:fixed;inset:0;z-index:80;background:#000;display:flex;align-items:center;justify-content:center;transition:opacity .8s}
   #boot .box{width:min(720px,92vw)}
   #bootlog{font-size:14px;line-height:1.75;color:var(--cyan);white-space:pre-wrap}
   #bootlog .ok{color:var(--green)} #bootlog .dim{color:var(--mute)} #bootlog .warn{color:var(--amber)}
@@ -32,87 +36,124 @@
   .denied{color:var(--red);text-shadow:0 0 14px rgba(255,59,92,.7);animation:shake .4s}
   .granted{color:var(--green);text-shadow:0 0 14px rgba(61,255,140,.7)}
   @keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
-  .cursor::after{content:"█";animation:blink 1s steps(1) infinite;margin-left:2px}
-  @keyframes blink{50%{opacity:0}}
 
-  /* ── DASHBOARD ── */
+  /* ── HUD ── */
   #globe{position:fixed;inset:0;z-index:1}
   #hud{position:fixed;inset:0;z-index:5;pointer-events:none;display:grid;
-    grid-template-columns:330px 1fr 380px;grid-template-rows:56px 1fr 190px;gap:14px;padding:14px}
-  .panel{pointer-events:auto;position:relative;background:linear-gradient(180deg,rgba(4,18,20,.78),rgba(2,10,12,.62));
-    border:1px solid var(--line);backdrop-filter:blur(6px);padding:12px 14px;overflow:hidden}
-  .panel::before,.panel::after{content:"";position:absolute;width:12px;height:12px;border:2px solid var(--cyan)}
+    grid-template-columns:320px minmax(0,1fr) 430px;grid-template-rows:56px minmax(0,1fr) 190px;gap:14px;padding:14px}
+  .panel{pointer-events:auto;position:relative;background:linear-gradient(180deg,rgba(4,18,20,.8),rgba(2,10,12,.66));
+    border:1px solid var(--line);backdrop-filter:blur(6px);padding:12px 14px;overflow:hidden;min-width:0}
+  .panel::before,.panel::after{content:"";position:absolute;width:12px;height:12px;border:2px solid var(--cyan);pointer-events:none}
   .panel::before{top:-1px;left:-1px;border-right:none;border-bottom:none}
   .panel::after{bottom:-1px;right:-1px;border-left:none;border-top:none}
-  .ttl{font-size:10px;letter-spacing:.3em;color:var(--cyan-dim);margin-bottom:10px;display:flex;justify-content:space-between}
+  .ttl{font-size:10px;letter-spacing:.3em;color:var(--cyan-dim);margin-bottom:10px;display:flex;justify-content:space-between;gap:8px}
 
   #top{grid-column:1/4;display:flex;align-items:center;justify-content:space-between;padding:0 18px}
-  #top .logo{font-weight:800;letter-spacing:.45em;color:var(--cyan);text-shadow:0 0 14px rgba(34,230,212,.55)}
+  #top .logo{font-weight:800;letter-spacing:.45em;color:var(--cyan);text-shadow:0 0 14px rgba(34,230,212,.55);white-space:nowrap}
   #top .logo small{font-weight:300;letter-spacing:.25em;color:var(--mute);margin-left:14px;font-size:11px}
-  #top .meta{display:flex;gap:22px;font-size:12px;color:var(--mute);align-items:center}
+  #top .meta{display:flex;gap:20px;font-size:12px;color:var(--mute);align-items:center;white-space:nowrap}
   .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);margin-right:6px;animation:pulse 1.6s infinite}
   .dot.off{background:var(--red);box-shadow:0 0 10px var(--red)}
+  .dot.idle{background:var(--mute);box-shadow:none;animation:none}
   @keyframes pulse{50%{opacity:.35}}
   #clock{color:var(--txt);letter-spacing:.1em}
-  #logout{cursor:pointer;color:var(--mute);border:1px solid var(--line);padding:3px 8px;font-size:10px;letter-spacing:.2em}
-  #logout:hover{color:var(--red);border-color:var(--red)}
+  .btn{color:var(--mute);border:1px solid var(--line);background:transparent;padding:3px 9px;font-size:10px;letter-spacing:.2em}
+  .btn:hover{color:var(--cyan);border-color:var(--cyan)}
+  .btn.red:hover{color:var(--red);border-color:var(--red)}
+  .btn:disabled{opacity:.4;cursor:default}
 
   #left{grid-column:1;grid-row:2/4;display:flex;flex-direction:column;gap:14px;min-height:0}
   #right{grid-column:3;grid-row:2/4;display:flex;flex-direction:column;min-height:0}
   #bottom{grid-column:2;grid-row:3;display:grid;grid-template-columns:1fr 1fr;gap:14px;min-height:0}
 
   .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  .stat .v{font-size:24px;font-weight:600;color:#fff;text-shadow:0 0 10px rgba(34,230,212,.35)}
+  .stat .v{font-size:22px;font-weight:600;color:#fff;text-shadow:0 0 10px rgba(34,230,212,.35)}
   .stat .k{font-size:9px;letter-spacing:.25em;color:var(--mute);margin-top:2px}
   .stat.red .v{color:var(--red);text-shadow:0 0 10px rgba(255,59,92,.5)}
-  .stat.mag .v{color:var(--mag)}
+  .stat.mag .v{color:var(--mag)} .stat.amb .v{color:var(--amber)}
   #threat{margin-top:12px;font-size:10px;letter-spacing:.25em;color:var(--mute)}
   #threatbar{height:6px;background:rgba(34,230,212,.1);margin-top:6px;position:relative;overflow:hidden}
   #threatbar i{position:absolute;inset:0;width:0;background:linear-gradient(90deg,var(--cyan),var(--amber),var(--red));transition:width 1s}
-  #threatlvl{color:var(--cyan)}
 
   .rows{display:flex;flex-direction:column;gap:7px;font-size:12px}
   .row{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center}
   .row .bar{grid-column:1/4;height:2px;background:rgba(34,230,212,.12)}
   .row .bar i{display:block;height:100%;background:var(--cyan);box-shadow:0 0 6px var(--cyan)}
   .row .n{color:var(--cyan)} .row .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .svc{display:flex;flex-wrap:wrap;gap:6px}
+  .svc span{font-size:10.5px;border:1px solid var(--line);padding:3px 7px;color:var(--txt)} .svc b{color:var(--cyan);font-weight:400;margin-left:6px}
   .flex1{flex:1;min-height:0}
 
-  #feed{flex:1;overflow:hidden;font-size:11.5px;line-height:1.55;display:flex;flex-direction:column-reverse}
+  #tabs{display:flex;gap:4px;margin:-2px 0 10px;flex-wrap:wrap}
+  #tabs button{background:transparent;border:1px solid transparent;color:var(--mute);font-size:10px;letter-spacing:.22em;padding:4px 7px}
+  #tabs button.on{color:var(--cyan);border-color:var(--line);background:rgba(34,230,212,.06)}
+  #tabs button .badge{color:var(--amber);margin-left:4px}
+  .tabbody{flex:1;min-height:0;overflow:auto}
+  #feed{overflow:hidden;font-size:11.5px;line-height:1.55;display:flex;flex-direction:column-reverse}
   .ev{flex-shrink:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:in .35s ease-out}
   @keyframes in{from{opacity:0;transform:translateX(12px);background:rgba(34,230,212,.15)}}
-  .ev .ts{color:var(--mute)} .ev .ip{color:var(--txt)} .ev .cc{color:var(--mute)}
-  .ev.connect .tag{color:var(--cyan)} .ev.login_failed .tag{color:#ff7a8f}
-  .ev.login_success .tag{color:var(--green);font-weight:800} .ev.command .tag{color:var(--amber)}
-  .ev.download .tag{color:var(--mag);font-weight:800}
-  .ev .x{color:#e8fffc}
+  .ev .ts{color:var(--mute)} .ev .cc{color:var(--mute)} .ev .x{color:#e8fffc}
+  [data-ip]{cursor:pointer} [data-ip]:hover{color:var(--cyan)!important;text-decoration:underline}
+  .k-connect{color:var(--cyan)} .k-login_failed,.k-web_login{color:#ff7a8f} .k-login_success{color:var(--green);font-weight:800}
+  .k-command{color:var(--amber)} .k-download{color:var(--mag);font-weight:800} .k-web{color:var(--blue)} .k-scan{color:#8aa0b8}
+
+  .card{border:1px solid var(--line);padding:9px 10px;margin-bottom:8px;font-size:11.5px;background:rgba(0,0,0,.25)}
+  .card:hover{border-color:var(--cyan-dim)}
+  .card .hd{display:flex;justify-content:space-between;gap:8px;align-items:center}
+  .card .hd .l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sub{color:var(--mute);font-size:10.5px;margin-top:4px}
+  .ai{margin-top:6px;color:#e8fffc;font-size:11px;line-height:1.45;border-left:2px solid var(--mag);padding-left:8px}
+  .card pre{margin-top:6px;font:inherit;font-size:10.5px;color:var(--amber);white-space:pre-wrap;word-break:break-all;max-height:160px;overflow:auto}
+  .chip{display:inline-block;font-size:9.5px;letter-spacing:.08em;padding:1px 6px;margin:3px 4px 0 0;border:1px solid var(--line);color:var(--txt)}
+  .chip.hot{border-color:rgba(255,59,92,.6);color:#ff8fa3} .chip.warm{border-color:rgba(255,176,32,.5);color:var(--amber)}
+  .score{display:inline-flex;gap:2px;vertical-align:middle} .score i{width:6px;height:9px;background:rgba(34,230,212,.12)}
+  .score i.on{background:var(--amber)} .score.s5 i.on,.score.s4 i.on{background:var(--red)}
+  .empty{color:var(--mute);font-size:11.5px;line-height:1.6;padding:6px 2px}
+  .empty code{color:var(--amber)}
+  .brief{white-space:pre-wrap;font-size:11.5px;line-height:1.6;color:#e8fffc}
+  .anom{font-size:11px;padding:6px 0;border-bottom:1px dashed rgba(34,230,212,.12)}
+  .anom .lv{font-weight:800;margin-right:6px}
 
   .mono-list{font-size:11.5px;display:flex;flex-direction:column;gap:5px}
   .mono-list div{display:flex;justify-content:space-between;gap:10px}
   .mono-list span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#e8fffc}
   .mono-list span:last-child{color:var(--cyan)}
 
-  #legend{position:fixed;z-index:6;left:50%;transform:translateX(-50%);top:82px;display:flex;gap:16px;font-size:10px;letter-spacing:.2em;color:var(--mute)}
+  #legend{position:fixed;z-index:6;left:50%;transform:translateX(-50%);top:82px;display:flex;gap:14px;font-size:10px;letter-spacing:.2em;color:var(--mute);pointer-events:none}
   #legend b{display:inline-block;width:14px;height:2px;margin-right:6px;vertical-align:middle}
   #credit{position:fixed;z-index:6;right:16px;bottom:4px;font-size:9px;color:#2f4f4c}
   #credit a{color:inherit}
-  #alert{position:fixed;z-index:30;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:800;letter-spacing:.4em;
+  #alert{position:fixed;z-index:60;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:800;letter-spacing:.4em;
     color:var(--red);font-size:22px;text-shadow:0 0 24px rgba(255,59,92,.9);opacity:0;pointer-events:none;transition:opacity .3s;text-align:center}
   #alert small{display:block;font-size:12px;letter-spacing:.2em;color:#ffb3c0;margin-top:8px;font-weight:400}
 
+  .modal{position:fixed;inset:0;z-index:70;background:rgba(0,4,6,.72);display:flex;align-items:center;justify-content:center;padding:20px}
+  .modal .panel{width:min(980px,100%);max-height:calc(100vh - 40px);display:flex;flex-direction:column;padding:16px 18px}
+  .modal .mhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+  .modal h2{font-size:20px;letter-spacing:.12em;color:#fff;font-weight:600}
+  .modal h2 small{display:block;font-size:11px;letter-spacing:.15em;color:var(--mute);font-weight:400;margin-top:4px}
+  .mbody{overflow:auto;min-height:0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .kv{font-size:11.5px;display:grid;grid-template-columns:120px 1fr;gap:4px 10px}
+  .kv span:nth-child(odd){color:var(--mute);letter-spacing:.08em}
+  .sect{font-size:10px;letter-spacing:.3em;color:var(--cyan-dim);margin:14px 0 8px}
+  #term{background:#000;border:1px solid var(--line);padding:8px;height:min(440px,52vh)}
+  #termfb{background:#000;border:1px solid var(--line);padding:10px;height:min(440px,52vh);overflow:auto;font-size:12px;white-space:pre-wrap;color:#d8fff9}
+  .ctrl{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:11px;color:var(--mute)}
+  #rp-bar{flex:1;height:3px;background:rgba(34,230,212,.12)} #rp-bar i{display:block;height:100%;width:0;background:var(--cyan)}
+
   @media (max-width:1100px){
-    #hud{grid-template-columns:minmax(0,1fr);grid-template-rows:48px auto minmax(240px,1fr);gap:10px;padding:10px}
-    .panel{min-width:0}
+    #hud{grid-template-columns:minmax(0,1fr);grid-template-rows:48px auto minmax(300px,1fr);gap:10px;padding:10px;overflow:auto}
     #top{padding:0 12px} #top .logo small,#top .meta .hide-m,#legend,#bottom{display:none}
     #left{grid-row:2;grid-column:1} #right{grid-row:3;grid-column:1}
     #left .panel:not(:first-child){display:none}
     .stats{grid-template-columns:repeat(3,1fr)} .stat .v{font-size:18px}
+    .grid2{grid-template-columns:1fr}
   }
 </style>
 </head>
 <body>
 
-<!-- ───── BOOT / LOGIN ───── -->
 <div id="boot">
   <div class="box">
     <div class="brand">SENTINEL</div>
@@ -125,22 +166,25 @@
   </div>
 </div>
 
-<!-- ───── DASHBOARD ───── -->
 <div id="globe"></div>
 <div id="legend" class="hidden">
-  <span><b style="background:var(--cyan)"></b>PROBE</span>
+  <span><b style="background:var(--cyan)"></b>SSH/TELNET</span>
+  <span><b style="background:var(--blue)"></b>WEB</span>
+  <span><b style="background:#8aa0b8"></b>SCAN</span>
   <span><b style="background:#ff7a8f"></b>BRUTE-FORCE</span>
   <span><b style="background:var(--amber)"></b>COMMAND</span>
   <span><b style="background:var(--mag)"></b>PAYLOAD</span>
 </div>
+
 <div id="hud" class="hidden">
   <div id="top" class="panel">
     <div class="logo">SENTINEL<small>THREAT INTELLIGENCE // LIVE</small></div>
     <div class="meta">
       <span><span id="wsdot" class="dot off"></span><span id="wsstate">LINK DOWN</span></span>
+      <span class="hide-m"><span id="aidot" class="dot idle"></span>AI</span>
       <span class="hide-m">SENSOR <b id="sensorname" style="color:var(--txt)">—</b></span>
       <span id="clock">--:--:-- UTC</span>
-      <span id="logout">EXIT</span>
+      <button class="btn red" id="logout">EXIT</button>
     </div>
   </div>
 
@@ -152,26 +196,38 @@
         <div class="stat"><div class="v" id="s-unique_ips">0</div><div class="k">UNIQUE HOSTS</div></div>
         <div class="stat"><div class="v" id="s-logins">0</div><div class="k">AUTH ATTEMPTS</div></div>
         <div class="stat red"><div class="v" id="s-breaches">0</div><div class="k">BREACHES</div></div>
-        <div class="stat"><div class="v" id="s-commands">0</div><div class="k">COMMANDS</div></div>
+        <div class="stat amb"><div class="v" id="s-campaigns">0</div><div class="k">CAMPAIGNS</div></div>
         <div class="stat mag"><div class="v" id="s-payloads">0</div><div class="k">PAYLOADS</div></div>
       </div>
       <div id="threat">THREAT LEVEL: <span id="threatlvl">LOW</span></div>
       <div id="threatbar"><i></i></div>
     </div>
     <div class="panel">
-      <div class="ttl"><span>TOP ORIGINS</span><span>BY CONNECTIONS</span></div>
+      <div class="ttl"><span>TOP ORIGINS</span><span>BY HITS</span></div>
       <div class="rows" id="countries"></div>
     </div>
-    <div class="panel flex1">
-      <div class="ttl"><span>MOST ACTIVE HOSTS</span></div>
+    <div class="panel flex1" style="overflow:auto">
+      <div class="ttl"><span>TARGETED SERVICES</span></div>
+      <div class="svc" id="services"></div>
+      <div class="ttl" style="margin-top:14px"><span>MOST ACTIVE HOSTS</span></div>
       <div class="mono-list" id="ips"></div>
     </div>
   </div>
 
   <div id="right">
     <div class="panel flex1" style="display:flex;flex-direction:column">
-      <div class="ttl"><span>LIVE INTERCEPT</span><span id="evcount">0</span></div>
-      <div id="feed"></div>
+      <div id="tabs">
+        <button data-tab="live" class="on">LIVE</button>
+        <button data-tab="sessions">SESSIONS</button>
+        <button data-tab="campaigns">CAMPAIGNS</button>
+        <button data-tab="payloads">PAYLOADS</button>
+        <button data-tab="intel">INTEL<span class="badge" id="anombadge"></span></button>
+      </div>
+      <div class="tabbody" id="tab-live" style="display:flex;flex-direction:column"><div class="ttl"><span>LIVE INTERCEPT</span><span id="evcount">0</span></div><div id="feed" class="flex1"></div></div>
+      <div class="tabbody hidden" id="tab-sessions"></div>
+      <div class="tabbody hidden" id="tab-campaigns"></div>
+      <div class="tabbody hidden" id="tab-payloads"></div>
+      <div class="tabbody hidden" id="tab-intel"></div>
     </div>
   </div>
 
@@ -180,175 +236,284 @@
     <div class="panel"><div class="ttl"><span>COMMANDS EXECUTED</span></div><div class="mono-list" id="cmds"></div></div>
   </div>
 </div>
+
+<div id="dossier" class="modal hidden"><div class="panel"><div class="mhead"><h2 id="d-title">—</h2><button class="btn" data-close>CLOSE ✕</button></div><div class="mbody" id="d-body"></div></div></div>
+<div id="replay" class="modal hidden"><div class="panel">
+  <div class="mhead"><h2 id="r-title">SESSION REPLAY</h2><button class="btn" data-close>CLOSE ✕</button></div>
+  <div class="mbody">
+    <div id="term"></div><div id="termfb" class="hidden"></div>
+    <div class="ctrl"><button class="btn" id="rp-play">❚❚ PAUSE</button><button class="btn" id="rp-speed">SPEED ×1</button><button class="btn" id="rp-restart">↺ RESTART</button><div id="rp-bar"><i></i></div><span id="rp-mode"></span></div>
+    <div id="r-info"></div>
+  </div>
+</div></div>
 <div id="alert"></div>
 <div id="credit" class="hidden"><a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a></div>
 
 <script>
+/* ═════════════ helpers ═════════════ */
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const COLORS = {connect:'#22e6d4', login_failed:'#ff7a8f', login_success:'#3dff8c', command:'#ffb020', download:'#d65cff'};
-const TAGS = {connect:'PROBE', login_failed:'AUTH✕', login_success:'BREACH', command:'EXEC', download:'PAYLOAD'};
-
+function h(tag, props, ...kids){            // безопасный DOM: только textContent, никакого innerHTML (данные атакующих!)
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(props||{})){
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : String(k));
+  return e;
+}
+const fmt = n => Number(n||0).toLocaleString('en-US');
 function rgba(hex, a){ const n=parseInt(hex.slice(1),16); return `rgba(${n>>16},${(n>>8)&255},${n&255},${a})`; }
 function flag(cc){ return (cc && cc.length===2) ? String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt())) : '🏴'; }
-function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
-function fmt(n){ return Number(n||0).toLocaleString('en-US'); }
+function ago(ts){ if(!ts) return '—'; const s=(Date.now()-Date.parse(ts))/1000; if(isNaN(s)) return ts;
+  return s<60?`${Math.max(0,s|0)}s ago`:s<3600?`${s/60|0}m ago`:s<86400?`${s/3600|0}h ago`:`${s/86400|0}d ago`; }
+const hhmm = ts => (ts||'').slice(11,19);
+async function api(path, opt){ const r = await fetch(path, {credentials:'same-origin', ...opt}); if (r.status===401) location.reload();
+  if (!r.ok) { let m=r.statusText; try{ m=(await r.json()).detail||m }catch(e){} throw new Error(m); } return r.json(); }
+function score(n){ const s=h('span',{class:'score s'+n}); for(let i=1;i<=5;i++) s.append(h('i',{class:i<=n?'on':''})); return s; }
+function chips(tags){ const hot=['miner','loader','persistence','ssh-key'], warm=['download','credentials','anti-forensics','competition','proxy'];
+  return (tags||[]).map(t => h('span',{class:'chip '+(hot.includes(t)?'hot':warm.includes(t)?'warm':'')}, t)); }
+const ipLink = (ip, cc) => h('span',{'data-ip':ip}, (cc!==undefined?flag(cc)+' ':'')+ip);
 
-/* ───── BOOT ───── */
-async function typeLine(text, cls='', speed=12){
-  const line = el('div', cls); $('bootlog').appendChild(line);
-  for (const ch of text){ line.textContent += ch; await sleep(speed); }
-}
+const COLORS = {connect:'#22e6d4', login_failed:'#ff7a8f', login_success:'#3dff8c', command:'#ffb020', download:'#d65cff', web:'#4da3ff', web_login:'#ff7a8f', scan:'#8aa0b8'};
+const TAGS = {connect:'PROBE', login_failed:'AUTH✕', login_success:'BREACH', command:'EXEC', download:'PAYLOAD', web:'WEB', web_login:'CRED', scan:'SCAN'};
+let FEATURES = {};
+
+/* ═════════════ boot ═════════════ */
+async function typeLine(text, cls='', speed=12){ const line=h('div',{class:cls}); $('bootlog').append(line); for (const ch of text){ line.textContent+=ch; await sleep(speed);} }
 async function boot(){
-  const lines = [
-    ['SENTINEL v0.2 // OGHIY SYSTEMS', 'dim'],
-    ['initializing secure kernel ........... ', ''],
-    ['mounting sensor grid ................. ', ''],
-    ['establishing encrypted channel ....... ', ''],
-  ];
-  for (const [t,c] of lines){
-    await typeLine(t, c);
-    if (!c){ await sleep(220); $('bootlog').lastChild.appendChild(el('span','ok','[ OK ]')); }
+  for (const [t,c] of [['SENTINEL v0.3 // OGHIY SYSTEMS','dim'],['initializing secure kernel ........... ',''],['mounting sensor grid ................. ',''],['establishing encrypted channel ....... ','']]){
+    await typeLine(t,c); if(!c){ await sleep(200); $('bootlog').lastChild.append(h('span',{class:'ok'},'[ OK ]')); }
   }
-  let me = {ok:false};
-  try { me = await (await fetch('/api/me', {credentials:'same-origin'})).json(); } catch(e){}
-  if (me.ok){ await typeLine('operator session found ............... ', ''); $('bootlog').lastChild.appendChild(el('span','ok','[ OK ]')); return granted(); }
-  await typeLine('AUTHORIZATION REQUIRED', 'warn', 25);
-  $('auth').classList.remove('hidden'); $('pass').focus();
+  let me={ok:false}; try{ me = await (await fetch('/api/me',{credentials:'same-origin'})).json(); }catch(e){}
+  if (me.ok){ await typeLine('operator session found ............... '); $('bootlog').lastChild.append(h('span',{class:'ok'},'[ OK ]')); return granted(); }
+  await typeLine('AUTHORIZATION REQUIRED','warn',25); $('auth').classList.remove('hidden'); $('pass').focus();
 }
 $('auth').addEventListener('submit', async ev => {
-  ev.preventDefault();
-  const v = $('verdict'); v.className=''; v.textContent='VERIFYING...';
-  const r = await fetch('/api/login', {method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin',
-    body: JSON.stringify({passphrase: $('pass').value})}).catch(()=>null);
+  ev.preventDefault(); const v=$('verdict'); v.className=''; v.textContent='VERIFYING...';
+  const r = await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({passphrase:$('pass').value})}).catch(()=>null);
   if (r && r.ok) return granted();
-  v.textContent = (r && r.status===429) ? 'LOCKED — TRY LATER' : 'ACCESS DENIED';
-  void v.offsetWidth; v.className='denied'; $('pass').value='';
+  v.textContent = (r&&r.status===429)?'LOCKED — TRY LATER':'ACCESS DENIED'; void v.offsetWidth; v.className='denied'; $('pass').value='';
 });
-async function granted(){
-  $('auth').classList.add('hidden');
-  const v=$('verdict'); v.className='granted'; v.textContent='ACCESS GRANTED';
-  await sleep(900);
-  startDashboard();
-  $('boot').style.opacity=0; await sleep(800); $('boot').classList.add('hidden');
-}
+async function granted(){ $('auth').classList.add('hidden'); const v=$('verdict'); v.className='granted'; v.textContent='ACCESS GRANTED';
+  await sleep(900); startDashboard(); $('boot').style.opacity=0; await sleep(800); $('boot').classList.add('hidden'); }
 
-/* ───── GLOBE ───── */
-let world, sensor = {lat:51.5072, lng:-0.1276, name:'LON-1'};
-let arcs = [], rings = [], origins = [];
+/* ═════════════ globe ═════════════ */
+let world, sensor={lat:51.5072,lng:-0.1276,name:'LON-1'}, arcs=[], rings=[], origins=[];
 function initGlobe(){
-  const host = $('globe');
+  const host=$('globe');
   try { world = new Globe(host); } catch(e) {}
-  if (!host.querySelector('canvas')) world = Globe()(host);   // совместимость со старыми версиями globe.gl
-  world
-    .globeImageUrl('https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-night.jpg')
+  if (!host.querySelector('canvas')) world = Globe()(host);
+  world.globeImageUrl('https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-night.jpg')
     .bumpImageUrl('https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-topology.png')
-    .backgroundColor('rgba(0,0,0,0)')
-    .showAtmosphere(true).atmosphereColor('#22e6d4').atmosphereAltitude(0.18)
-    .arcsData(arcs).arcColor(d => [rgba(d.color,0), rgba(d.color,1)]).arcStroke(d => d.kind==='connect' ? 0.35 : 0.7)
-    .arcAltitudeAutoScale(0.45).arcDashLength(0.45).arcDashGap(1.4).arcDashInitialGap(1).arcDashAnimateTime(1400)
-    .arcsTransitionDuration(0)
-    .pointsData(origins).pointLat('lat').pointLng('lng').pointAltitude(d => Math.min(0.12, 0.01 + Math.log10(d.n+1)*0.03))
-    .pointRadius(0.28).pointColor(() => 'rgba(255,59,92,.85)').pointsMerge(true)
-    .ringsData(rings).ringColor(d => t => rgba(d.color, 1-t))
-    .ringMaxRadius(d => d.r || 3).ringPropagationSpeed(2.5).ringRepeatPeriod(d => d.period || 900)
-    .labelsData([]).labelLat('lat').labelLng('lng').labelText('name').labelSize(0.9).labelDotRadius(0.45)
-    .labelColor(() => '#22e6d4').labelResolution(2);
-  world.width(innerWidth).height(innerHeight);
-  world.pointOfView({lat: 32, lng: 10, altitude: 2.3});
-  const ctl = world.controls(); ctl.autoRotate = true; ctl.autoRotateSpeed = 0.35; ctl.enableZoom = true;
-  addEventListener('resize', () => world.width(innerWidth).height(innerHeight));
+    .backgroundColor('rgba(0,0,0,0)').showAtmosphere(true).atmosphereColor('#22e6d4').atmosphereAltitude(0.18)
+    .arcsData(arcs).arcColor(d=>[rgba(d.color,0),rgba(d.color,1)]).arcStroke(d=>['connect','web','scan'].includes(d.kind)?0.35:0.7)
+    .arcAltitudeAutoScale(0.45).arcDashLength(0.45).arcDashGap(1.4).arcDashInitialGap(1).arcDashAnimateTime(1400).arcsTransitionDuration(0)
+    .pointsData(origins).pointLat('lat').pointLng('lng').pointAltitude(d=>Math.min(0.12,0.01+Math.log10(d.n+1)*0.03))
+    .pointRadius(0.3).pointColor(()=> 'rgba(255,59,92,.85)').pointsMerge(false).pointsTransitionDuration(0)
+    .pointLabel(d=>`${flag(d.cc)} ${d.ip} · ${d.n} hits`).onPointClick(d=>openDossier(d.ip))
+    .ringsData(rings).ringColor(d=>t=>rgba(d.color,1-t)).ringMaxRadius(d=>d.r||3).ringPropagationSpeed(2.5).ringRepeatPeriod(d=>d.period||900)
+    .labelsData([]).labelLat('lat').labelLng('lng').labelText('name').labelSize(0.9).labelDotRadius(0.45).labelColor(()=> '#22e6d4').labelResolution(2);
+  world.width(innerWidth).height(innerHeight); world.pointOfView({lat:32,lng:10,altitude:2.3});
+  const ctl=world.controls(); ctl.autoRotate=true; ctl.autoRotateSpeed=0.35;
+  addEventListener('resize',()=>world.width(innerWidth).height(innerHeight));
   setSensor(sensor);
 }
-function setSensor(s){
-  sensor = s;
-  rings = rings.filter(r => !r.sensor);
-  rings.push({lat:s.lat, lng:s.lng, color:'#22e6d4', r:4.5, period:1100, sensor:true});
-  world.ringsData(rings);
-  world.labelsData([{lat:s.lat, lng:s.lng, name:'SENSOR '+s.name}]);
-  $('sensorname').textContent = s.name;
-}
+function setSensor(s){ sensor=s; rings=rings.filter(r=>!r.sensor); rings.push({lat:s.lat,lng:s.lng,color:'#22e6d4',r:4.5,period:1100,sensor:true});
+  world.ringsData(rings); world.labelsData([{lat:s.lat,lng:s.lng,name:'SENSOR '+s.name}]); $('sensorname').textContent=s.name; }
 function fire(ev){
-  if (ev.lat == null) return;
-  const a = {startLat:ev.lat, startLng:ev.lng, endLat:sensor.lat, endLng:sensor.lng, color:COLORS[ev.kind], kind:ev.kind, id:Math.random()};
-  arcs.push(a); if (arcs.length > 60) arcs.shift();
-  world.arcsData(arcs);
-  setTimeout(() => { arcs = arcs.filter(x => x !== a); world.arcsData(arcs); }, ev.kind==='connect' ? 2600 : 4200);
-  const rg = {lat:ev.lat, lng:ev.lng, color:COLORS[ev.kind], r: ev.kind==='download' ? 5 : 2, period: 700};
-  rings.push(rg); world.ringsData(rings);
-  setTimeout(() => { rings = rings.filter(x => x !== rg); world.ringsData(rings); }, 2200);
+  if (ev.lat==null) return;
+  const a={startLat:ev.lat,startLng:ev.lng,endLat:sensor.lat,endLng:sensor.lng,color:COLORS[ev.kind]||'#22e6d4',kind:ev.kind};
+  arcs.push(a); if(arcs.length>70) arcs.shift(); world.arcsData(arcs);
+  setTimeout(()=>{arcs=arcs.filter(x=>x!==a); world.arcsData(arcs);}, ['connect','web','scan'].includes(ev.kind)?2600:4200);
+  const rg={lat:ev.lat,lng:ev.lng,color:a.color,r:ev.kind==='download'?5:2,period:700}; rings.push(rg); world.ringsData(rings);
+  setTimeout(()=>{rings=rings.filter(x=>x!==rg); world.ringsData(rings);},2200);
 }
 
-/* ───── DATA ───── */
-let evTotal = 0;
+/* ═════════════ live data ═════════════ */
+let evTotal=0;
 function feedLine(ev){
-  const d = el('div', 'ev '+ev.kind);
-  d.append(el('span','ts', (ev.t||'').slice(11,19)+' '), el('span','tag', TAGS[ev.kind].padEnd(7)+' '),
-           el('span','ip', ev.ip+' '), el('span','cc', flag(ev.cc)+' '+(ev.cc||'??')+' '));
-  let x = '';
-  if (ev.kind==='connect') x = (ev.proto||'').toUpperCase()+(ev.city ? ' · '+ev.city : '');
-  else if (ev.kind.startsWith('login')) x = ev.user+':'+ev.pass;
-  else if (ev.kind==='command') x = '$ '+ev.cmd;
-  else if (ev.kind==='download') x = '⇩ '+(ev.url||'');
-  d.append(el('span','x', x));                      // textContent — ввод атакующих никогда не рендерится как HTML
-  const f = $('feed'); f.prepend(d);
-  while (f.children.length > 120) f.lastChild.remove();
-  $('evcount').textContent = fmt(++evTotal)+' EVENTS';
+  let x='';
+  if (ev.kind==='connect') x=(ev.proto||'').toUpperCase()+(ev.city?' · '+ev.city:'');
+  else if (ev.kind==='login_failed'||ev.kind==='login_success') x=ev.user+':'+ev.pass;
+  else if (ev.kind==='web_login') x=`[${ev.service||ev.proto||'web'}] ${ev.user}:${ev.pass}`;
+  else if (ev.kind==='command') x='$ '+ev.cmd;
+  else if (ev.kind==='download') x='⇩ '+(ev.url||'');
+  else if (ev.kind==='web') x=`[${ev.service}] ${ev.method} ${ev.path}`;
+  else if (ev.kind==='scan') x=`[${ev.service}:${ev.port}] ${ev.preview||''}`;
+  const f=$('feed');
+  f.prepend(h('div',{class:'ev'}, h('span',{class:'ts'},hhmm(ev.t)+' '), h('span',{class:'k-'+ev.kind},(TAGS[ev.kind]||ev.kind).padEnd(7)+' '),
+    h('span',{'data-ip':ev.ip},ev.ip), ' ', h('span',{class:'cc'},flag(ev.cc)+' '+(ev.cc||'??')+' '), h('span',{class:'x'},x)));
+  while (f.children.length>150) f.lastChild.remove();
+  $('evcount').textContent=fmt(++evTotal)+' EVENTS';
 }
-function alertFlash(title, sub){
-  const a = $('alert'); a.replaceChildren(document.createTextNode(title), el('small', null, sub));
-  a.style.opacity = 1; setTimeout(() => a.style.opacity = 0, 2200);
-}
+function alertFlash(title, sub){ const a=$('alert'); a.replaceChildren(title, h('small',null,sub)); a.style.opacity=1; clearTimeout(a._t); a._t=setTimeout(()=>a.style.opacity=0,2400); }
 function renderStats(s){
-  if (s.sensor && (s.sensor.lat !== sensor.lat || s.sensor.name !== sensor.name)) setSensor(s.sensor);
-  for (const [k,v] of Object.entries(s.totals)) { const e = $('s-'+k); if (e) e.textContent = fmt(v); }
-  $('rate').textContent = s.rate+' / MIN';
-  const lvl = s.rate > 30 ? ['CRITICAL','var(--red)',100] : s.rate > 12 ? ['HIGH','var(--amber)',70] : s.rate > 3 ? ['ELEVATED','var(--amber)',40] : ['LOW','var(--cyan)',12];
-  $('threatlvl').textContent = lvl[0]; $('threatlvl').style.color = lvl[1]; $('threatbar').firstElementChild.style.width = lvl[2]+'%';
-
-  const cbox = $('countries'); cbox.replaceChildren();
-  const max = Math.max(1, ...s.countries.map(c => c[2]));
-  for (const [name, cc, n] of s.countries){
-    const r = el('div','row'); r.append(el('span',null,flag(cc)), el('span','name',name), el('span','n',fmt(n)));
-    const b = el('div','bar'), i = el('i'); i.style.width = (n/max*100)+'%'; b.append(i); r.append(b); cbox.append(r);
-  }
-  const list = (id, items, f) => { const box=$(id); box.replaceChildren(); for (const it of items){ const d=el('div'); d.append(...f(it)); box.append(d);} };
-  list('ips', s.ips, ([ip,n,cc]) => [el('span',null,flag(cc)+' '+ip), el('span',null,fmt(n))]);
-  list('creds', s.creds, ([c,n]) => [el('span',null,c), el('span',null,fmt(n))]);
-  list('cmds', s.commands, ([c,n]) => [el('span',null,c), el('span',null,fmt(n))]);
-
-  origins = s.origins; world.pointsData(origins);
+  if (s.sensor && (s.sensor.lat!==sensor.lat||s.sensor.name!==sensor.name)) setSensor(s.sensor);
+  for (const [k,v] of Object.entries(s.totals)){ const e=$('s-'+k); if(e) e.textContent=fmt(v); }
+  $('s-campaigns').textContent=fmt(s.campaigns);
+  $('rate').textContent=s.rate+' / MIN';
+  const lvl = s.rate>30?['CRITICAL','var(--red)',100]:s.rate>12?['HIGH','var(--amber)',70]:s.rate>3?['ELEVATED','var(--amber)',40]:['LOW','var(--cyan)',12];
+  $('threatlvl').textContent=lvl[0]; $('threatlvl').style.color=lvl[1]; $('threatbar').firstElementChild.style.width=lvl[2]+'%';
+  const max=Math.max(1,...s.countries.map(c=>c[2]));
+  $('countries').replaceChildren(...s.countries.map(([name,cc,n])=>h('div',{class:'row'},h('span',null,flag(cc)),h('span',{class:'name'},name),h('span',{class:'n'},fmt(n)),
+    h('div',{class:'bar'},h('i',{style:`width:${n/max*100}%`})))));
+  $('services').replaceChildren(...s.services.map(([svc,n])=>h('span',null,String(svc).toUpperCase(),h('b',null,fmt(n)))));
+  const list=(id,items,f)=>$(id).replaceChildren(...items.map(it=>h('div',null,...f(it))));
+  list('ips', s.ips, ([ip,n,cc])=>[h('span',{'data-ip':ip},flag(cc)+' '+ip), h('span',null,fmt(n))]);
+  list('creds', s.creds, ([c,n])=>[h('span',null,c), h('span',null,fmt(n))]);
+  list('cmds', s.commands, ([c,n])=>[h('span',null,c), h('span',null,fmt(n))]);
+  if (s.origins.length!==origins.length || s.origins.some((o,i)=>origins[i]?.n!==o.n)) { origins=s.origins; world.pointsData(origins); }
 }
 
-/* ───── LIVE LINK ───── */
-let backoff = 1000;
+/* ═════════════ tabs ═════════════ */
+let tab='live', unseen=0;
+document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
+function showTab(t){ tab=t; document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
+  document.querySelectorAll('.tabbody').forEach(b=>b.classList.toggle('hidden',b.id!=='tab-'+t));
+  if (t==='intel'){ unseen=0; $('anombadge').textContent=''; } loadTab(); }
+setInterval(()=>{ if(tab!=='live' && !document.hidden) loadTab(true); }, 20000);
+async function loadTab(quiet){
+  if (tab==='live') return;
+  const box=$('tab-'+tab), keep=box.scrollTop;
+  if (!quiet) box.replaceChildren(h('div',{class:'empty'},'LOADING...'));
+  try { await ({sessions:loadSessions,campaigns:loadCampaigns,payloads:loadPayloads,intel:loadIntel})[tab](box); if (quiet) box.scrollTop=keep; }
+  catch(e){ box.replaceChildren(h('div',{class:'empty'},'ERROR: '+e.message)); }
+}
+function aiBlock(ai){ if(!ai) return null; return h('div',{class:'ai'}, ai.intent?h('b',{style:'color:var(--mag)'},String(ai.intent).toUpperCase()+' · '):null, ai.summary||'', ai.family?h('div',{class:'sub'},'family: '+ai.family):null); }
+function aiButton(sid){ return h('button',{class:'btn',onclick:async e=>{ e.stopPropagation(); e.target.disabled=true; e.target.textContent='ANALYSING...';
+  try{ await api(`/api/session/${sid}/analyze`,{method:'POST'}); loadTab(true); if(!$('replay').classList.contains('hidden')) openReplay(sid); }catch(err){ e.target.textContent=err.message; } }},'✦ AI ANALYSE'); }
+async function loadSessions(box){
+  const items=await api('/api/sessions');
+  if (!items.length) return box.replaceChildren(h('div',{class:'empty'},'No interactive sessions yet. When a bot gets in and types commands, it shows up here with a replay.'));
+  box.replaceChildren(...items.map(s=>h('div',{class:'card'},
+    h('div',{class:'hd'}, h('span',{class:'l'}, h('span',{style:'color:var(--mute)'},hhmm(s.start)+' '), ipLink(s.ip,s.cc), ' · '+(s.proto||'').toUpperCase()), score(s.score)),
+    h('div',{class:'sub'}, `${s.n_cmd} commands · ${s.n_dl} downloads · ${s.duration?Math.round(s.duration)+'s':'open'}`, s.client?' · '+s.client:''),
+    h('div',null,...chips(s.tags)), aiBlock(s.ai),
+    h('div',{style:'margin-top:7px;display:flex;gap:6px'}, h('button',{class:'btn',onclick:()=>openReplay(s.id)},'▶ REPLAY'), FEATURES.ai&&!s.ai ? aiButton(s.id) : null)
+  )));
+}
+async function loadCampaigns(box){
+  const items=await api('/api/campaigns');
+  if (!items.length) return box.replaceChildren(h('div',{class:'empty'},'No campaigns yet. Sessions with the same behaviour get grouped into one campaign: that is how you see that 200 different IPs are really one botnet.'));
+  box.replaceChildren(...items.map(c=>{ const det=h('div',{class:'hidden'}, h('pre',null,c.sample_commands.map(x=>'$ '+x).join('\n')), h('button',{class:'btn',onclick:()=>openReplay(c.sample)},'▶ REPLAY SAMPLE'));
+    return h('div',{class:'card',style:'cursor:pointer',onclick:e=>{ if(e.target.tagName!=='BUTTON') det.classList.toggle('hidden'); }},
+      h('div',{class:'hd'}, h('span',{class:'l',style:'color:var(--amber);font-weight:600'}, c.name, c.ai&&c.ai.intent?h('span',{style:'color:var(--mag);font-weight:400'},' · '+c.ai.intent):null), score(c.score)),
+      h('div',{class:'sub'}, `${c.hosts} hosts · ${c.sessions} sessions · ${c.variants} variants · last ${ago(c.last)}`),
+      h('div',{class:'sub'}, c.countries.map(([cc,n])=>flag(cc)+' '+n).join('  ')),
+      h('div',null,...chips(c.tags)), aiBlock(c.ai), det); }));
+}
+async function loadPayloads(box){
+  const items=await api('/api/payloads');
+  if (!items.length) return box.replaceChildren(h('div',{class:'empty'},'No payloads captured yet. When a bot downloads malware into the trap, it lands here and gets analysed (never executed).'));
+  box.replaceChildren(...items.map(p=>{ const a=p.analysis||{}, st=a.static||{}, vt=a.virustotal, mb=a.malwarebazaar;
+    const det=h('div',{class:'hidden'}, h('div',{class:'sub',style:'word-break:break-all'},'sha256 '+p.sha), st.iocs&&st.iocs.length?h('pre',null,'IOCs:\n'+st.iocs.join('\n')):null, st.preview?h('pre',null,st.preview):null);
+    return h('div',{class:'card',style:'cursor:pointer',onclick:()=>det.classList.toggle('hidden')},
+      h('div',{class:'hd'}, h('span',{class:'l',style:'color:var(--mag);font-weight:600'}, a.verdict||'UNIDENTIFIED'), h('span',{class:'sub',style:'margin:0'},ago(p.last||p.first))),
+      h('div',{class:'sub',style:'word-break:break-all'}, p.url||'(sftp upload)'),
+      h('div',{class:'sub'}, [st.type, st.arch, st.size?fmt(st.size)+' bytes':null].filter(Boolean).join(' · ')||(st.available===false?'file not stored':'analysing...'), ` · ${(p.ips||[]).length} hosts · ${p.n||0}×`),
+      st.note?h('div',{class:'sub',style:'color:var(--amber)'},st.note):null,
+      vt&&!vt.unknown?h('div',{class:'sub'},`VirusTotal: ${vt.malicious}/${vt.total} engines${vt.label?' · '+vt.label:''}`):null,
+      mb&&!mb.unknown?h('div',{class:'sub'},`MalwareBazaar: ${mb.signature||'—'} ${(mb.tags||[]).join(', ')}`):null,
+      h('div',null,...(st.families||[]).map(f=>h('span',{class:'chip hot'},f))), det); }));
+}
+async function loadIntel(box){
+  const d=await api('/api/intel'); FEATURES=d.features||FEATURES; updateFeatureDots();
+  const brief = d.brief ? h('div',{class:'brief'}, d.brief.text) : h('div',{class:'empty'}, FEATURES.ai ? 'No briefing yet. The first one is generated automatically, or press the button.' :
+      ['AI analyst is offline. To switch it on, run on the server: ', h('code',null,'sentinel-set ANTHROPIC_API_KEY sk-ant-...')]);
+  const btn = FEATURES.ai ? h('button',{class:'btn',onclick:async e=>{ e.target.disabled=true; e.target.textContent='GENERATING...'; try{ await api('/api/brief',{method:'POST'}); loadTab(true);}catch(err){ e.target.textContent=err.message; } }},'✦ GENERATE BRIEF') : null;
+  const lvlc=['var(--mute)','var(--cyan)','var(--amber)','var(--amber)','var(--red)','var(--red)'];
+  box.replaceChildren(...[h('div',{class:'ttl'},h('span',null,'DAILY BRIEF'),h('span',null,d.brief?ago(new Date(d.brief.ts*1000).toISOString()):'')), brief, btn?h('div',{style:'margin:8px 0 4px'},btn):null,
+    h('div',{class:'ttl',style:'margin-top:16px'},h('span',null,'ANOMALIES'),h('span',null,'DETECTOR')),
+    ...(d.anomalies.length ? d.anomalies.map(a=>h('div',{class:'anom'}, h('span',{class:'lv',style:'color:'+lvlc[a.level||1]},a.kind.toUpperCase()), h('span',{style:'color:var(--mute)'},hhmm(a.t)+' '), a.text, a.ip?[' · ', ipLink(a.ip)]:null))
+      : [h('div',{class:'empty'},'Nothing unusual yet. The detector flags traffic spikes, never-seen-before attack patterns, new countries and new malware.')])].filter(x=>x!=null));
+}
+function updateFeatureDots(){ $('aidot').className='dot '+(FEATURES.ai?'':'idle'); }
+
+/* ═════════════ dossier ═════════════ */
+document.addEventListener('click', e=>{ const t=e.target.closest('[data-ip]'); if(t){ e.stopPropagation(); openDossier(t.dataset.ip); } });
+document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.closest('.modal'))));
+document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{ if(e.target===m) closeModal(m); }));
+addEventListener('keydown',e=>{ if(e.key==='Escape') document.querySelectorAll('.modal:not(.hidden)').forEach(closeModal); });
+function closeModal(m){ m.classList.add('hidden'); if(m.id==='replay') stopReplay(); }
+async function openDossier(ip){
+  $('dossier').classList.remove('hidden'); $('d-title').replaceChildren(ip, h('small',null,'COMPILING DOSSIER...')); $('d-body').replaceChildren(h('div',{class:'empty'},'querying sensors and threat-intel feeds...'));
+  let d; try{ d=await api('/api/ip/'+encodeURIComponent(ip)); }catch(e){ $('d-body').replaceChildren(h('div',{class:'empty'},'ERROR: '+e.message)); return; }
+  const g=d.geo||{}, it=d.intel||{}, sh=it.shodan, gn=it.greynoise, ab=it.abuseipdb;
+  $('d-title').replaceChildren(flag(g.cc)+' '+d.ip, h('small',null,[g.city,g.country].filter(Boolean).join(', ')+(g.org?' · AS'+g.asn+' '+g.org:'')));
+  if (g.lat!=null && world) world.pointOfView({lat:g.lat,lng:g.lng,altitude:1.6},1200);
+  const kv=(rows)=>h('div',{class:'kv'},...rows.filter(r=>r[1]!=null&&r[1]!=='').flatMap(([k,v])=>[h('span',null,k),h('span',null,v)]));
+  const gnTxt = gn==null?'unavailable':!gn.seen?'not seen scanning the internet':`${gn.classification||'unknown'}${gn.name&&gn.name!=='unknown'?' · '+gn.name:''}${gn.noise?' · mass scanner':''}${gn.riot?' · known benign service':''}`;
+  $('d-body').replaceChildren(...[
+    h('div',{class:'grid2'},
+      h('div',null, h('div',{class:'sect'},'ACTIVITY ON SENTINEL'), kv([['threat',score(d.max_score)],['hits',fmt(d.hits)],['first seen',ago(d.first_seen)],['last seen',ago(d.last_seen)],['sessions',String(d.sessions.length)],['host type',d.host_type]])),
+      h('div',null, h('div',{class:'sect'},'THREAT INTEL'), kv([['GreyNoise',gnTxt],['open ports',sh?(sh.ports.join(', ')||'none'):'unavailable'],['tags',sh&&sh.tags.length?sh.tags.join(', '):null],
+        ['hostnames',sh&&sh.hostnames.length?sh.hostnames.join(', '):null],['known vulns',sh&&sh.vulns.length?sh.vulns.slice(0,8).join(', ')+(sh.vulns.length>8?' …':''):null],
+        ['AbuseIPDB',ab?`${ab.score}% confidence · ${ab.reports} reports · ${ab.usage||''}`:null]]))),
+    d.creds.length?h('div',null,h('div',{class:'sect'},'CREDENTIALS TRIED'),h('div',{class:'mono-list'},...d.creds.map(([c,n])=>h('div',null,h('span',null,c),h('span',null,fmt(n)))))):null,
+    d.commands.length?h('div',null,h('div',{class:'sect'},'COMMANDS'),h('div',{class:'card'},h('pre',null,d.commands.map(([c])=>'$ '+c).join('\n')))):null,
+    d.web.length?h('div',null,h('div',{class:'sect'},'WEB / SERVICE PROBES'),h('div',{class:'card'},h('pre',{style:'color:var(--blue)'},d.web.map(w=>`${hhmm(w.t)} [${w.service}] ${w.method} ${w.path}`).join('\n')))):null,
+    d.sessions.length?h('div',null,h('div',{class:'sect'},'SESSIONS'),...d.sessions.map(s=>h('div',{class:'card'},
+      h('div',{class:'hd'},h('span',{class:'l'},`${(s.start||'').replace('T',' ').slice(0,19)} · ${(s.proto||'').toUpperCase()} · ${s.n_login} logins · ${s.n_cmd} cmds`),score(s.score)),
+      h('div',null,...chips(s.tags)), s.replay?h('button',{class:'btn',style:'margin-top:6px',onclick:()=>openReplay(s.id)},'▶ REPLAY'):null))):null
+  ].filter(x=>x!=null));
+}
+
+/* ═════════════ replay ═════════════ */
+let rp={frames:[],i:0,speed:1,timer:null,paused:false,term:null};
+async function openReplay(sid){
+  $('replay').classList.remove('hidden'); $('r-title').replaceChildren('SESSION REPLAY', h('small',null,'loading '+sid+'...')); stopReplay();
+  let s, r; try{ [s,r]=await Promise.all([api('/api/session/'+sid), api(`/api/session/${sid}/replay`)]); }catch(e){ $('r-title').replaceChildren('SESSION REPLAY',h('small',null,'ERROR: '+e.message)); return; }
+  $('r-title').replaceChildren(flag(s.cc)+' '+s.ip, h('small',null,`${(s.proto||'').toUpperCase()} · ${(s.start||'').replace('T',' ').slice(0,19)} UTC · ${s.client||''}`));
+  $('rp-mode').textContent = r.mode==='tty'?'REAL TTY RECORDING':'RECONSTRUCTED FROM COMMANDS';
+  const info=[h('div',null,...chips(s.tags))]; if (s.ai) info.push(aiBlock(s.ai)); else if (FEATURES.ai && s.commands.length) info.push(h('div',{style:'margin-top:8px'},aiButton(sid)));
+  if (s.logins.length) info.push(h('div',{class:'sub',style:'margin-top:8px'},'logins: '+s.logins.slice(0,8).map(([u,p,ok])=>`${u}:${p}${ok?' ✓':''}`).join('  ')));
+  if (s.downloads.length) info.push(h('div',{class:'sub',style:'color:var(--mag)'},'downloads: '+s.downloads.map(d=>d.url).join('  ')));
+  $('r-info').replaceChildren(...info);
+  rp.frames=r.frames; rp.i=0; rp.paused=false; $('rp-play').textContent='❚❚ PAUSE';
+  if (window.Terminal){ $('term').classList.remove('hidden'); $('termfb').classList.add('hidden'); $('term').replaceChildren();
+    rp.term=new Terminal({fontFamily:'JetBrains Mono, monospace',fontSize:13,cursorBlink:true,convertEol:r.mode!=='tty',disableStdin:true,theme:{background:'#000000',foreground:'#d8fff9',cursor:'#22e6d4'}});
+    rp.term.open($('term')); }
+  else { rp.term=null; $('term').classList.add('hidden'); $('termfb').classList.remove('hidden'); $('termfb').textContent=''; }
+  step();
+}
+function write(txt){ if (rp.term) rp.term.write(txt); else { const fb=$('termfb'); fb.textContent += txt.replace(/\x1b\[[0-9;?]*[A-Za-z]/g,'').replace(/\r/g,''); fb.scrollTop=fb.scrollHeight; } }
+function step(){
+  if (rp.paused || rp.i>=rp.frames.length) return;
+  const [t,txt]=rp.frames[rp.i]; write(txt); rp.i++;
+  $('rp-bar').firstElementChild.style.width=(rp.i/rp.frames.length*100)+'%';
+  if (rp.i<rp.frames.length){ const dt=Math.min(2500,(rp.frames[rp.i][0]-t)*1000)/rp.speed; rp.timer=setTimeout(step,Math.max(0,dt)); }
+}
+function stopReplay(){ clearTimeout(rp.timer); if (rp.term){ rp.term.dispose(); rp.term=null; } }
+$('rp-play').addEventListener('click',()=>{ rp.paused=!rp.paused; $('rp-play').textContent=rp.paused?'▶ PLAY':'❚❚ PAUSE'; if(!rp.paused) step(); else clearTimeout(rp.timer); });
+$('rp-speed').addEventListener('click',()=>{ rp.speed = rp.speed>=8?1:rp.speed*2; $('rp-speed').textContent='SPEED ×'+rp.speed; });
+$('rp-restart').addEventListener('click',()=>{ clearTimeout(rp.timer); if(rp.term) rp.term.reset(); else $('termfb').textContent=''; rp.i=0; rp.paused=false; $('rp-play').textContent='❚❚ PAUSE'; step(); });
+
+/* ═════════════ live link ═════════════ */
+let backoff=1000;
 function connect(){
-  const ws = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
-  ws.onopen = () => { backoff = 1000; $('wsdot').className='dot'; $('wsstate').textContent='LIVE'; };
-  ws.onclose = e => {
-    $('wsdot').className='dot off'; $('wsstate').textContent='LINK DOWN';
-    if (e.code === 4401) return location.reload();
-    setTimeout(connect, backoff); backoff = Math.min(backoff*2, 15000);
-  };
-  ws.onmessage = m => {
-    const msg = JSON.parse(m.data);
-    if (msg.type === 'snapshot'){ renderStats(msg.stats); for (const ev of msg.recent) feedLine(ev); }
-    else if (msg.type === 'stats') renderStats(msg.stats);
-    else if (msg.type === 'event'){
-      const ev = msg.event; feedLine(ev); fire(ev);
-      if (ev.kind === 'login_success') alertFlash('⚠ PERIMETER BREACH', ev.ip+' · '+(ev.country||'')+' · '+ev.user+':'+ev.pass);
-      if (ev.kind === 'download') alertFlash('☣ PAYLOAD INTERCEPTED', ev.ip+' · '+(ev.url||'').slice(0,60));
-    }
+  const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
+  ws.onopen=()=>{ backoff=1000; $('wsdot').className='dot'; $('wsstate').textContent='LIVE'; };
+  ws.onclose=e=>{ $('wsdot').className='dot off'; $('wsstate').textContent='LINK DOWN'; if(e.code===4401) return location.reload(); setTimeout(connect,backoff); backoff=Math.min(backoff*2,15000); };
+  ws.onmessage=m=>{
+    const msg=JSON.parse(m.data);
+    if (msg.type==='snapshot'){ FEATURES=msg.features||{}; updateFeatureDots(); renderStats(msg.stats); msg.recent.forEach(feedLine); }
+    else if (msg.type==='stats') renderStats(msg.stats);
+    else if (msg.type==='event'){ const ev=msg.event; feedLine(ev); fire(ev);
+      if (ev.kind==='login_success') alertFlash('⚠ PERIMETER BREACH', `${ev.ip} · ${ev.country||''} · ${ev.user}:${ev.pass}`); }
+    else if (msg.type==='anomaly'){ const a=msg.anomaly;
+      if (tab!=='intel'){ unseen++; $('anombadge').textContent=unseen; } else loadTab(true);
+      if (a.level>=3) alertFlash(a.kind==='payload'?'☣ PAYLOAD INTERCEPTED':a.kind==='spike'?'⚡ TRAFFIC SPIKE':'◆ NEW ATTACK PATTERN', a.text); }
+    else if ((msg.type==='ai'||msg.type==='payload'||msg.type==='brief') && tab!=='live') loadTab(true);
   };
 }
-
 function startDashboard(){
-  $('hud').classList.remove('hidden'); $('legend').classList.remove('hidden'); $('credit').classList.remove('hidden');
+  ['hud','legend','credit'].forEach(id=>$(id).classList.remove('hidden'));
   initGlobe(); connect();
-  setInterval(() => { $('clock').textContent = new Date().toISOString().slice(11,19)+' UTC'; }, 1000);
+  setInterval(()=>{ $('clock').textContent=new Date().toISOString().slice(11,19)+' UTC'; },1000);
 }
-$('logout').addEventListener('click', async () => { await fetch('/api/logout', {method:'POST', credentials:'same-origin'}); location.reload(); });
-
+$('logout').addEventListener('click', async()=>{ await fetch('/api/logout',{method:'POST',credentials:'same-origin'}); location.reload(); });
 boot();
 </script>
 </body>

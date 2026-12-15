@@ -1,179 +1,39 @@
 """
-SENTINEL brain — читает логи Cowrie, определяет геолокацию атакующих,
-считает статистику и стримит события в интерфейс по WebSocket.
+SENTINEL brain — читает логи ловушек, строит сессии, кампании и аномалии,
+подключает разведку, лабораторию малвари и ИИ-аналитика, стримит всё в интерфейс.
 """
 import asyncio
 import datetime as dt
-import gzip
 import hmac
+import ipaddress
 import json
-import os
-import secrets
-import shutil
+import re
 import time
-import urllib.request
-from collections import Counter, deque
-from pathlib import Path
 
-import maxminddb
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-# ── Настройки ────────────────────────────────────────────────────────────────
-LOG_DIR = Path(os.getenv("COWRIE_LOG_DIR", "/cowrie/log/cowrie"))
-STATE_DIR = Path(os.getenv("STATE_DIR", "/state"))
-WEB_DIR = Path(os.getenv("WEB_DIR", "/web"))
-PASSPHRASE = os.getenv("SENTINEL_PASSPHRASE", "")
-SECRET = os.getenv("SENTINEL_SECRET") or secrets.token_hex(32)
-SENSOR = {
-    "name": os.getenv("SENSOR_NAME", "LON-1"),
-    "lat": float(os.getenv("SENSOR_LAT", "51.5072")),
-    "lng": float(os.getenv("SENSOR_LNG", "-0.1276")),
-}
-COOKIE = "sentinel_sid"
-SESSION_TTL = 7 * 86400
-GEO_DB = STATE_DIR / "dbip-city-lite.mmdb"
+import alerts
+import analyst
+import intel
+import lab
+import store
+from config import DECOY_LOG, LOG_DIR, PASSPHRASE, SECRET, WEB_DIR, features
+from core import Core, parse_ttylog, tty_path
 
-STATE_DIR.mkdir(parents=True, exist_ok=True)
+COOKIE, SESSION_TTL = "sentinel_sid", 7 * 86400
 signer = URLSafeTimedSerializer(SECRET, salt="sentinel-session")
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-
-
-# ── GeoIP (DB-IP Lite, бесплатно, без ключа) ─────────────────────────────────
-_reader = None
-_geo_cache: dict[str, dict] = {}
-
-
-def ensure_geo_db() -> None:
-    if GEO_DB.exists() and time.time() - GEO_DB.stat().st_mtime < 35 * 86400:
-        return
-    first = dt.date.today().replace(day=1)
-    prev = (first - dt.timedelta(days=1)).replace(day=1)
-    for month in (first, prev):
-        url = f"https://download.db-ip.com/free/dbip-city-lite-{month:%Y-%m}.mmdb.gz"
-        tmp = GEO_DB.with_suffix(".tmp")
-        try:
-            print(f"[geo] downloading {url}", flush=True)
-            with urllib.request.urlopen(url, timeout=300) as r, gzip.GzipFile(fileobj=r) as gz, open(tmp, "wb") as f:
-                shutil.copyfileobj(gz, f, 1 << 20)
-            tmp.replace(GEO_DB)
-            print("[geo] ok", flush=True)
-            return
-        except Exception as e:  # noqa: BLE001
-            print(f"[geo] failed: {e}", flush=True)
-            tmp.unlink(missing_ok=True)
-
-
-def open_geo() -> None:
-    global _reader
-    if GEO_DB.exists():
-        try:
-            _reader = maxminddb.open_database(str(GEO_DB), maxminddb.MODE_MMAP)
-        except Exception as e:  # noqa: BLE001
-            print(f"[geo] open failed: {e}", flush=True)
-
-
-def geo(ip: str) -> dict:
-    if ip in _geo_cache:
-        return _geo_cache[ip]
-    g = {"cc": "", "country": "Unknown", "city": "", "lat": None, "lng": None}
-    if _reader is not None:
-        try:
-            r = _reader.get(ip) or {}
-            c = r.get("country") or {}
-            g["cc"] = c.get("iso_code", "")
-            g["country"] = (c.get("names") or {}).get("en", "Unknown")
-            g["city"] = ((r.get("city") or {}).get("names") or {}).get("en", "")
-            loc = r.get("location") or {}
-            g["lat"], g["lng"] = loc.get("latitude"), loc.get("longitude")
-        except Exception:  # noqa: BLE001
-            pass
-        _geo_cache[ip] = g
-    return g
-
-
-# ── Состояние и статистика ───────────────────────────────────────────────────
-KINDS = {
-    "cowrie.session.connect": "connect",
-    "cowrie.login.failed": "login_failed",
-    "cowrie.login.success": "login_success",
-    "cowrie.command.input": "command",
-    "cowrie.session.file_download": "download",
-}
-
-
-class State:
-    def __init__(self) -> None:
-        self.counts: Counter = Counter()
-        self.ips: set[str] = set()
-        self.countries: Counter = Counter()
-        self.cc_of: dict[str, str] = {}
-        self.creds: Counter = Counter()
-        self.commands: Counter = Counter()
-        self.ip_hits: Counter = Counter()
-        self.origins: dict[str, dict] = {}       # ip -> точка на карте
-        self.recent: deque = deque(maxlen=150)
-        self.live_times: deque = deque()          # время live-подключений для rate
-
-    def ingest(self, e: dict, live: bool) -> dict | None:
-        kind = KINDS.get(e.get("eventid", ""))
-        ip = e.get("src_ip")
-        if not kind or not ip:
-            return None
-        g = geo(ip)
-        ev = {
-            "t": e.get("timestamp", ""), "kind": kind, "ip": ip, "proto": e.get("protocol", ""),
-            "cc": g["cc"], "country": g["country"], "city": g["city"], "lat": g["lat"], "lng": g["lng"],
-        }
-        self.counts[kind] += 1
-        if kind == "connect":
-            self.ips.add(ip)
-            self.ip_hits[ip] += 1
-            self.countries[g["country"]] += 1
-            self.cc_of[g["country"]] = g["cc"]
-            if g["lat"] is not None:
-                self.origins[ip] = {"ip": ip, "lat": g["lat"], "lng": g["lng"], "cc": g["cc"], "n": self.ip_hits[ip]}
-            if live:
-                self.live_times.append(time.time())
-        elif kind in ("login_failed", "login_success"):
-            ev["user"], ev["pass"] = str(e.get("username", ""))[:64], str(e.get("password", ""))[:64]
-            self.creds[f'{ev["user"]}:{ev["pass"]}'] += 1
-        elif kind == "command":
-            ev["cmd"] = str(e.get("input", ""))[:300]
-            self.commands[ev["cmd"][:120]] += 1
-        elif kind == "download":
-            ev["url"], ev["sha"] = str(e.get("url") or "")[:300], str(e.get("shasum") or "")
-        self.recent.append(ev)
-        return ev
-
-    def rate(self) -> int:
-        cutoff = time.time() - 60
-        while self.live_times and self.live_times[0] < cutoff:
-            self.live_times.popleft()
-        return len(self.live_times)
-
-    def snapshot(self) -> dict:
-        c = self.counts
-        origins = sorted(self.origins.values(), key=lambda o: -o["n"])[:400]
-        return {
-            "sensor": SENSOR,
-            "totals": {
-                "connections": c["connect"], "unique_ips": len(self.ips),
-                "logins": c["login_failed"] + c["login_success"], "breaches": c["login_success"],
-                "commands": c["command"], "payloads": c["download"],
-            },
-            "rate": self.rate(),
-            "countries": [[n, self.cc_of.get(n, ""), k] for n, k in self.countries.most_common(8)],
-            "creds": self.creds.most_common(8),
-            "commands": self.commands.most_common(8),
-            "ips": [[ip, k, geo(ip)["cc"]] for ip, k in self.ip_hits.most_common(8)],
-            "origins": origins,
-        }
-
-
-S = State()
+C = Core()
 clients: set[WebSocket] = set()
+_bg: set = set()
+
+
+def bg(coro) -> None:
+    t = asyncio.create_task(coro)
+    _bg.add(t)
+    t.add_done_callback(_bg.discard)
 
 
 async def broadcast(msg: dict) -> None:
@@ -184,8 +44,90 @@ async def broadcast(msg: dict) -> None:
             clients.discard(ws)
 
 
-# ── Чтение логов Cowrie (история + хвост в реальном времени) ─────────────────
-def parse(line: bytes) -> dict | None:
+# ── Обработка событий ────────────────────────────────────────────────────────
+async def handle(e: dict) -> None:
+    ev, anomalies = C.ingest(e)
+    if e.get("eventid") == "cowrie.session.closed" and e.get("session"):
+        anomalies += C.on_session_closed(e["session"])
+        if C.live:
+            bg(after_session(e["session"]))
+    if not C.live:
+        return
+    if ev:
+        await broadcast({"type": "event", "event": ev})
+        if ev["kind"] == "download" and ev.get("sha"):
+            bg(lab_and_notify(ev["sha"], ev["ip"]))
+    for a in anomalies:
+        await broadcast({"type": "anomaly", "anomaly": a})
+        if a["kind"] != "payload":                     # про малварь пишем после разбора
+            bg(alerts.send(a["kind"], f"⚠ SENTINEL · {a['kind'].upper()}\n{a['text']}" + (f"\nIP: {a['ip']}" if a.get("ip") else "")))
+
+
+async def after_session(sid: str) -> None:
+    s = C.sessions.get(sid)
+    if not s or not s["commands"]:
+        return
+    if s["ok"] and s["score"] >= 3:
+        g = f'{s["city"]}, {s["country"]}'.strip(", ")
+        cmds = "\n".join("$ " + c[:120] for c in s["commands"][:6])
+        bg(alerts.send("breach", f"🚨 BREACH · {s['ip']} ({g})\nTags: {', '.join(s['tags']) or '—'}\n{cmds}"))
+    if analyst.enabled() and s["score"] >= 2:
+        res = await analyst.analyze_session(s)
+        if res:
+            await broadcast({"type": "ai", "sid": sid, "ai": res})
+
+
+async def lab_and_notify(sha: str, ip: str) -> None:
+    await asyncio.sleep(3)                           # даём Cowrie дописать файл
+    res = await lab.analyze(sha)
+    await broadcast({"type": "payload", "payload": payload_view(sha)})
+    st = res.get("static", {})
+    await alerts.send("payload", f"☣ PAYLOAD from {ip}\n{st.get('type', '?')} {st.get('arch') or ''}\n"
+                                 f"Verdict: {res.get('verdict') or 'unknown'}\nsha256: {sha}")
+
+
+def payload_view(sha: str) -> dict:
+    p = dict(C.payloads.get(sha) or {"sha": sha})
+    p["analysis"] = store.get("payload", sha)
+    return p
+
+
+# ── Чтение логов (история, потом хвост в реальном времени) ──────────────────
+class Tail:
+    def __init__(self, path, history_glob=None):
+        self.path, self.history_glob = path, history_glob
+        self.f, self.ino = None, None
+
+    def history(self):
+        if not self.history_glob:
+            return []
+        return sorted(self.path.parent.glob(self.history_glob))
+
+    def read_new(self) -> list[bytes]:
+        try:
+            st = self.path.stat()
+        except FileNotFoundError:
+            return []
+        if self.f is None or st.st_ino != self.ino:
+            if self.f:
+                self.f.close()
+            self.f, self.ino = open(self.path, "rb"), st.st_ino
+        elif st.st_size < self.f.tell():
+            self.f.seek(0)
+        lines = []
+        while len(lines) < 2000:
+            pos = self.f.tell()
+            line = self.f.readline()
+            if not line:
+                break
+            if not line.endswith(b"\n"):
+                self.f.seek(pos)
+                break
+            lines.append(line)
+        return lines
+
+
+def parse(line: bytes):
     try:
         return json.loads(line)
     except Exception:  # noqa: BLE001
@@ -193,69 +135,82 @@ def parse(line: bytes) -> dict | None:
 
 
 async def tail_loop() -> None:
-    await asyncio.to_thread(ensure_geo_db)
-    open_geo()
-
-    for p in sorted(LOG_DIR.glob("cowrie.json.*")):     # ротированные файлы — только история
-        try:
-            with open(p, "rb") as f:
-                for line in f:
-                    if (e := parse(line)):
-                        S.ingest(e, live=False)
-        except OSError:
-            pass
-
-    cur = LOG_DIR / "cowrie.json"
-    f, ino, backfill = None, None, True
+    await asyncio.to_thread(intel.load_dbs)
+    tails = [Tail(LOG_DIR / "cowrie.json", "cowrie.json.*"), Tail(DECOY_LOG, DECOY_LOG.name + ".*")]
+    for t in tails:                                  # история (ротированные файлы)
+        for p in t.history():
+            try:
+                with open(p, "rb") as f:
+                    for line in f:
+                        if (e := parse(line)):
+                            await handle(e)
+            except OSError:
+                pass
+    for t in tails:                                  # текущие файлы до конца
+        while (lines := t.read_new()):
+            for line in lines:
+                if (e := parse(line)):
+                    await handle(e)
+    C.live = True
+    print(f"[core] history loaded: {len(C.sessions)} sessions, {len(C.ips)} hosts", flush=True)
+    last_geo_refresh = time.time()
     while True:
-        try:
-            st = cur.stat()
-            if f is None or st.st_ino != ino:
-                if f:
-                    f.close()
-                f, ino = open(cur, "rb"), st.st_ino
-            elif st.st_size < f.tell():
-                f.seek(0)
-            got = False
-            while True:
-                pos = f.tell()
-                line = f.readline()
-                if not line:
-                    break
-                if not line.endswith(b"\n"):     # строка ещё дописывается
-                    f.seek(pos)
-                    break
-                got = True
-                if (e := parse(line)) and (ev := S.ingest(e, live=not backfill)) and not backfill:
-                    await broadcast({"type": "event", "event": ev})
-            backfill = False
-            if not got:
-                await asyncio.sleep(0.5)
-        except FileNotFoundError:
-            backfill = False
-            await asyncio.sleep(2)
-        except Exception as ex:  # noqa: BLE001
-            print(f"[tail] {ex}", flush=True)
-            await asyncio.sleep(2)
+        got = False
+        for t in tails:
+            try:
+                for line in t.read_new():
+                    got = True
+                    if (e := parse(line)):
+                        await handle(e)
+            except Exception as ex:  # noqa: BLE001
+                print(f"[tail] {ex}", flush=True)
+        if time.time() - last_geo_refresh > 86400:
+            last_geo_refresh = time.time()
+            await asyncio.to_thread(intel.load_dbs)
+        if not got:
+            await asyncio.sleep(0.5)
 
 
 async def stats_loop() -> None:
     while True:
         await asyncio.sleep(3)
         if clients:
-            await broadcast({"type": "stats", "stats": S.snapshot()})
+            await broadcast({"type": "stats", "stats": C.snapshot()})
+
+
+async def brief_loop() -> None:
+    await asyncio.sleep(120)
+    while True:
+        last = store.last_brief()
+        hour = dt.datetime.now(dt.timezone.utc).hour
+        if analyst.enabled() and C.live and (not last or (time.time() - last["ts"] > 20 * 3600 and hour == 8)
+                                             or time.time() - last["ts"] > 26 * 3600):
+            await make_brief()
+        await asyncio.sleep(600)
+
+
+async def make_brief() -> str | None:
+    payloads = [{"verdict": (payload_view(s)["analysis"] or {}).get("verdict"), "hosts": len(p["ips"]), "url": p["url"]}
+                for s, p in list(C.payloads.items())[-10:]]
+    text = await analyst.daily_brief(C.snapshot(), C.campaigns(), list(C.anomalies), payloads)
+    if text:
+        await broadcast({"type": "brief", "brief": store.last_brief()})
+        await alerts.send("brief", "🛰 SENTINEL DAILY BRIEF\n\n" + text)
+    return text
 
 
 @app.on_event("startup")
 async def _startup() -> None:
-    asyncio.create_task(tail_loop())
-    asyncio.create_task(stats_loop())
+    bg(tail_loop())
+    bg(stats_loop())
+    bg(brief_loop())
     if not PASSPHRASE:
         print("[auth] SENTINEL_PASSPHRASE не задан — вход закрыт", flush=True)
+    print(f"[features] {features()}", flush=True)
 
 
 # ── Доступ ───────────────────────────────────────────────────────────────────
-_fails: dict[str, list] = {}   # ip -> [кол-во, время первой ошибки]
+_fails: dict[str, list] = {}
 
 
 def authed(token: str | None) -> bool:
@@ -266,6 +221,11 @@ def authed(token: str | None) -> bool:
         return True
     except BadSignature:
         return False
+
+
+def require(req: Request) -> None:
+    if not authed(req.cookies.get(COOKIE)):
+        raise HTTPException(401)
 
 
 @app.post("/api/login")
@@ -284,8 +244,7 @@ async def login(req: Request):
     given = str(body.get("passphrase", "")).strip()
     await asyncio.sleep(0.7)
     if not PASSPHRASE or not hmac.compare_digest(given.encode(), PASSPHRASE.encode()):
-        r = _fails.setdefault(ip, [0, time.time()])
-        r[0] += 1
+        _fails.setdefault(ip, [0, time.time()])[0] += 1
         raise HTTPException(401, "denied")
     _fails.pop(ip, None)
     resp = JSONResponse({"ok": True})
@@ -302,14 +261,161 @@ async def logout():
 
 @app.get("/api/me")
 async def me(req: Request):
-    return {"ok": authed(req.cookies.get(COOKIE)), "sensor": SENSOR["name"]}
+    return {"ok": authed(req.cookies.get(COOKIE))}
 
 
-@app.get("/api/stats")
-async def stats(req: Request):
-    if not authed(req.cookies.get(COOKIE)):
-        raise HTTPException(401)
-    return S.snapshot()
+# ── Данные ───────────────────────────────────────────────────────────────────
+SID_RE = re.compile(r"^[0-9a-f]{6,40}$")
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def valid_ip(ip: str) -> str:
+    try:
+        return str(ipaddress.ip_address(ip))
+    except ValueError:
+        raise HTTPException(400, "bad ip") from None
+
+
+def get_session(sid: str) -> dict:
+    if not SID_RE.match(sid) or sid not in C.sessions:
+        raise HTTPException(404)
+    return C.sessions[sid]
+
+
+@app.get("/api/config", dependencies=[Depends(require)])
+async def config():
+    return {"features": features()}
+
+
+@app.get("/api/stats", dependencies=[Depends(require)])
+async def stats():
+    return C.snapshot()
+
+
+@app.get("/api/ip/{ip}", dependencies=[Depends(require)])
+async def dossier(ip: str):
+    ip = valid_ip(ip)
+    g = intel.geo(ip)
+    sids = C.ip_sessions.get(ip, [])
+    sessions = [C.session_brief(C.sessions[s]) for s in reversed(sids) if s in C.sessions][:30]
+    creds, cmds = {}, {}
+    for s in sids:
+        if s in C.sessions:
+            for u, p, _ok in C.sessions[s]["logins"]:
+                creds[f"{u}:{p}"] = creds.get(f"{u}:{p}", 0) + 1
+            for c in C.sessions[s]["commands"]:
+                cmds[c[:120]] = cmds.get(c[:120], 0) + 1
+    try:
+        ext = await asyncio.wait_for(intel.enrich(ip), timeout=9)
+    except asyncio.TimeoutError:
+        ext = None
+    return {
+        "ip": ip, "geo": g, "host_type": intel.host_type(g.get("org", "")),
+        "first_seen": C.ip_first.get(ip), "last_seen": C.ip_last.get(ip), "hits": C.ip_hits.get(ip, 0),
+        "sessions": sessions, "creds": sorted(creds.items(), key=lambda x: -x[1])[:12],
+        "commands": sorted(cmds.items(), key=lambda x: -x[1])[:12],
+        "web": list(C.ip_web.get(ip, []))[-15:], "intel": ext,
+        "payloads": [p["sha"] for p in C.payloads.values() if ip in p["ips"]][:10],
+        "max_score": max([s["score"] for s in sessions] or [0]),
+    }
+
+
+@app.get("/api/sessions", dependencies=[Depends(require)])
+async def sessions(filter: str = "interesting", limit: int = 60):
+    items = list(reversed(C.sessions.values()))
+    if filter == "interesting":
+        items = [s for s in items if s["commands"] or s["downloads"]]
+    return [C.session_brief(s) | {"ai": store.get("ai", s.get("fp") or s["id"])} for s in items[:min(limit, 200)]]
+
+
+@app.get("/api/session/{sid}", dependencies=[Depends(require)])
+async def session(sid: str):
+    s = get_session(sid)
+    return s | {"ai": store.get("ai", s.get("fp") or s["id"]), "geo": intel.geo(s["ip"])}
+
+
+@app.get("/api/session/{sid}/replay", dependencies=[Depends(require)])
+async def replay(sid: str):
+    s = get_session(sid)
+    if s["ttylog"] and (p := tty_path(s["ttylog"])):
+        frames = await asyncio.to_thread(parse_ttylog, p)
+        if frames:
+            return {"mode": "tty", "frames": frames}
+    # запасной вариант: восстанавливаем из введённых команд
+    frames, t = [], 0.0
+    host = "root@srv-db-prod-01:~# "
+    frames.append([t, host])
+    for c in s["commands"]:
+        for ch in c:
+            t += 0.045
+            frames.append([round(t, 3), ch])
+        t += 0.25
+        frames.append([round(t, 3), "\r\n" + host])
+        t += 0.6
+    return {"mode": "commands", "frames": frames}
+
+
+@app.post("/api/session/{sid}/analyze", dependencies=[Depends(require)])
+async def analyze(sid: str):
+    s = get_session(sid)
+    if not analyst.enabled():
+        raise HTTPException(400, "AI is not configured: add ANTHROPIC_API_KEY")
+    ip_intel = store.get("intel", s["ip"])
+    pays = [(store.get("payload", d["sha"]) or {}).get("static") for d in s["downloads"] if d.get("sha")]
+    res = await analyst.analyze_session(s, ip_intel, pays)
+    if not res:
+        raise HTTPException(503, "AI unavailable or hourly budget used up")
+    return res
+
+
+@app.get("/api/campaigns", dependencies=[Depends(require)])
+async def campaigns():
+    out = C.campaigns()[:40]
+    for c in out:
+        s = C.sessions.get(c["sample"])
+        c["ai"] = store.get("ai", s.get("fp")) if s else None
+        c["sample_commands"] = s["commands"][:8] if s else []
+    return out
+
+
+@app.get("/api/payloads", dependencies=[Depends(require)])
+async def payloads():
+    out = []
+    for sha in reversed(list(C.payloads)):
+        v = payload_view(sha)
+        if v["analysis"] is None and SHA_RE.match(sha):
+            bg(lab.analyze(sha))
+        out.append(v)
+    return out[:60]
+
+
+@app.get("/api/payload/{sha}", dependencies=[Depends(require)])
+async def payload(sha: str):
+    if not SHA_RE.match(sha):
+        raise HTTPException(400)
+    await lab.analyze(sha)
+    return payload_view(sha)
+
+
+@app.get("/api/intel", dependencies=[Depends(require)])
+async def intel_feed():
+    return {"brief": store.last_brief(), "anomalies": list(C.anomalies)[::-1], "features": features()}
+
+
+_last_manual_brief = [0.0]
+
+
+@app.post("/api/brief", dependencies=[Depends(require)])
+async def brief_now():
+    if not analyst.enabled():
+        raise HTTPException(400, "AI is not configured: add ANTHROPIC_API_KEY")
+    if time.time() - _last_manual_brief[0] < 300:
+        raise HTTPException(429, "Wait a few minutes between briefs")
+    _last_manual_brief[0] = time.time()
+    text = await make_brief()
+    if not text:
+        raise HTTPException(503, "AI unavailable")
+    return store.last_brief()
 
 
 @app.websocket("/ws")
@@ -320,7 +426,8 @@ async def ws_endpoint(ws: WebSocket):
     await ws.accept()
     clients.add(ws)
     try:
-        await ws.send_json({"type": "snapshot", "stats": S.snapshot(), "recent": list(S.recent)[-60:]})
+        await ws.send_json({"type": "snapshot", "stats": C.snapshot(), "recent": list(C.recent)[-60:],
+                            "anomalies": list(C.anomalies)[-20:], "features": features()})
         while True:
             await ws.receive_text()
     except WebSocketDisconnect:

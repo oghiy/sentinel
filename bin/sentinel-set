@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Вставить/поменять ключ или настройку и перезапустить сервисы.
+#   sentinel-set ANTHROPIC_API_KEY sk-ant-...
+#   sentinel-set TELEGRAM_BOT_TOKEN 123456:ABC...
+#   sentinel-set TELEGRAM_CHAT_ID 123456789
+#   sentinel-set SENTINEL_PASSPHRASE МОЯ-НОВАЯ-ФРАЗА
+set -euo pipefail
+ENV=/opt/sentinel/.env
+ALLOWED="ANTHROPIC_API_KEY ANTHROPIC_MODEL AI_MAX_PER_HOUR ABUSEIPDB_KEY VT_KEY ABUSECH_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID SENTINEL_PASSPHRASE SENSOR_NAME SENSOR_LAT SENSOR_LNG HP_HOSTNAME"
+
+if [[ $# -lt 1 ]]; then
+  echo "Использование: sentinel-set ИМЯ ЗНАЧЕНИЕ"
+  echo "Доступно: $ALLOWED"
+  echo; echo "Сейчас задано:"
+  for k in $ALLOWED; do
+    v=$(grep "^$k=" "$ENV" 2>/dev/null | cut -d= -f2-)
+    [[ -n "$v" ]] && printf '  %-22s %s\n' "$k" "${v:0:6}…"
+  done
+  exit 0
+fi
+
+KEY="$1"; VAL="${2:-}"
+[[ " $ALLOWED " == *" $KEY "* ]] || { echo "Неизвестный ключ: $KEY"; echo "Доступно: $ALLOWED"; exit 1; }
+[[ "$VAL" != *$'\n'* && "$VAL" != *'"'* && "$VAL" != *'$'* ]] || { echo "Недопустимые символы в значении"; exit 1; }
+
+touch "$ENV"; chmod 600 "$ENV"
+grep -v "^$KEY=" "$ENV" > "$ENV.tmp" || true
+[[ -n "$VAL" ]] && echo "$KEY=$VAL" >> "$ENV.tmp"
+mv "$ENV.tmp" "$ENV"; chmod 600 "$ENV"
+echo "✓ $KEY $( [[ -n "$VAL" ]] && echo сохранён || echo удалён ). Перезапускаю..."
+bash /opt/sentinel/scripts/deploy.sh >/dev/null
+echo "✓ Готово."

@@ -11,6 +11,12 @@ if ! grep -q '^SENTINEL_PASSPHRASE=' .env; then
 fi
 grep -q '^SENTINEL_SECRET=' .env || echo "SENTINEL_SECRET=$(openssl rand -hex 32)" >> .env
 
+# Своп 1 ГБ — страховка от нехватки памяти на маленьком сервере
+if ! swapon --show | grep -q . && [[ ! -f /swapfile ]]; then
+  fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
 # Консольные команды
 install -m 755 bin/* /usr/local/bin/
 
